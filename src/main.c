@@ -13,6 +13,10 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 
 int main ()
 {
+	// Player movement variables
+	int x = 400;
+	int y = 232;
+		
 	// Tell the window to use vsync and work on high DPI displays
 	SetConfigFlags(FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI);
 
@@ -25,11 +29,22 @@ int main ()
 	// Load a texture from the resources directory
 	Texture texturePlayer = LoadTexture("Sima.png");
 	Rectangle sourcePlayer = { 0, 0, 64, 64 };
-	Rectangle destinationPlayer = { 400, 232, 64, 64 };
+	Rectangle destinationPlayer = { x, y, 64, 64 };
 
 	// game loop
 	while (!WindowShouldClose())		// run the loop until the user presses ESCAPE or presses the Close button on the window
 	{
+		// Player movement
+		if (IsKeyDown(KEY_D))
+		{
+			x += 2;
+		}
+		if (IsKeyDown(KEY_A))
+		{
+			x -= 2;
+		}
+		destinationPlayer = (Rectangle){ x, y, 64, 64 };
+		
 		// drawing
 		BeginDrawing();
 
