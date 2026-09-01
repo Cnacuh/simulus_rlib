@@ -12,11 +12,7 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 #include "resource_dir.h"	// utility header for SearchAndSetResourceDir
 
 int main ()
-{
-	// Player movement variables
-	int x = 400;
-	int y = 232;
-		
+{	
 	// Tell the window to use vsync and work on high DPI displays
 	SetConfigFlags(FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI);
 
@@ -27,24 +23,62 @@ int main ()
 	SearchAndSetResourceDir("resources");
 
 	// Load a texture from the resources directory
-	Texture texturePlayer = LoadTexture("Sima.png");
-	Rectangle sourcePlayer = { 0, 0, 64, 64 };
-	Rectangle destinationPlayer = { x, y, 64, 64 };
+	Texture texture_player_idle = LoadTexture("Sima.png");
+	
+	// Variables
+	double idle_timer = GetTime();
+	double time_elapsed = GetTime();
+
+	// Player variables
+	int player_x = 400;
+	int player_y = 200;
+	float player_height = 64;
+	float player_width = 64;
+	float player_texture_count = 0;
+	bool player_facing_right = true;
+	bool player_moving = false;
+	Texture player_texture = texture_player_idle;
+	Rectangle source_player = { player_texture_count, 0, player_height, player_width }; // treca stvar u minus ako hoces suprotnu stranu
+	Rectangle destination_player;
 
 	// game loop
 	while (!WindowShouldClose())		// run the loop until the user presses ESCAPE or presses the Close button on the window
 	{
+		// Time
+		time_elapsed = GetTime();
+
 		// Player movement
 		if (IsKeyDown(KEY_D))
 		{
-			x += 2;
+			player_x += 2;
+			player_facing_right = true;
+			player_moving = true;
 		}
-		if (IsKeyDown(KEY_A))
+		else if (IsKeyDown(KEY_A))
 		{
-			x -= 2;
+			player_x -= 2;
+			player_facing_right = false;
+			player_moving = true;
 		}
-		destinationPlayer = (Rectangle){ x, y, 64, 64 };
+		else 
+		{
+			player_moving = false;
+		}
+		destination_player = (Rectangle){ player_x, player_y, player_height, player_width };
 		
+		// Idle animation
+		if (!player_moving)
+		{
+			if (time_elapsed >= idle_timer + 0.3)
+			{
+				idle_timer = time_elapsed;
+				player_texture_count += player_width;
+				if (player_texture_count > 128)
+					player_texture_count = 0;
+				source_player = (Rectangle){ player_texture_count, 0, player_height, player_width };
+			}
+		}
+
 		// drawing
 		BeginDrawing();
 
@@ -55,7 +89,7 @@ int main ()
 		DrawText("OVO JE SIMA:", 200,200,20,WHITE);
 
 		// draw our texture to the screen
-		DrawTexturePro(texturePlayer, sourcePlayer, destinationPlayer, (Vector2) { 32, 64 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
+		DrawTexturePro(player_texture, source_player, destination_player, (Vector2) { 32, 32 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
 		
 		// end the frame and get ready for the next one  (display frame, poll input, etc...)
 		EndDrawing();
@@ -63,7 +97,7 @@ int main ()
 
 	// cleanup
 	// unload our texture so it can be cleaned up
-	UnloadTexture(texturePlayer);
+	UnloadTexture(player_texture);
 
 	// destroy the window and cleanup the OpenGL context
 	CloseWindow();
