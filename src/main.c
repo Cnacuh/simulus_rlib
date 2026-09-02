@@ -24,6 +24,7 @@ int main ()
 
 	// Load a texture from the resources directory
 	Texture texture_player_idle = LoadTexture("Sima.png");
+	Texture texture_player_run = LoadTexture("Sima-Run.png");
 	
 	// Variables
 	double idle_timer = GetTime();
@@ -66,18 +67,33 @@ int main ()
 		}
 		destination_player = (Rectangle){ player_x, player_y, player_height, player_width };
 		
-		// Idle animation
+		// Idle/Run animations
 		if (!player_moving)
 		{
+			player_texture = texture_player_idle;
 			if (time_elapsed >= idle_timer + 0.3)
 			{
 				idle_timer = time_elapsed;
 				player_texture_count += player_width;
-				if (player_texture_count > 128)
+				if (player_texture_count > 64 * 3)
 					player_texture_count = 0;
-				source_player = (Rectangle){ player_texture_count, 0, player_height, player_width };
 			}
 		}
+		else {
+			player_texture = texture_player_run;
+			if (time_elapsed >= idle_timer + 0.05)
+			{
+				idle_timer = time_elapsed;
+				player_texture_count += player_width;
+				if (player_texture_count > 64 * 12)
+					player_texture_count = 0;
+			}
+		}
+		// Facing left/right
+		if (player_facing_right)
+			source_player = (Rectangle){ player_texture_count, 0, player_height, player_width };
+		else
+			source_player = (Rectangle){ player_texture_count, 0, -player_height, player_width };
 
 		// drawing
 		BeginDrawing();
