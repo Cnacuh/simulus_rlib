@@ -11,6 +11,89 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 
 #include "resource_dir.h"	// utility header for SearchAndSetResourceDir
 
+typedef struct Sprite
+{
+	Texture2D texture;
+	Rectangle source_rectangle;
+	Rectangle destination_rectangle;
+	bool moving;
+	bool facing_right;
+	Vector2 velocity;
+	float texture_count;
+}Sprite;
+
+void PlayerMovement(Sprite* player)
+{
+	player->moving = false;
+	player->velocity.x = 0;
+	if (IsKeyDown(KEY_D))
+	{
+		player->velocity.x = 3;
+		player->facing_right = true;
+		player->moving = true;
+	}
+	if (IsKeyDown(KEY_A))
+	{
+		player->velocity.x = -3;
+		player->facing_right = false;
+		player->moving = true;
+	}
+	if (IsKeyPressed(KEY_SPACE))
+	{
+		player->velocity.y = -12;
+	}
+}
+
+void ApplyGravity(Sprite* sprite)
+{
+	sprite->velocity.y += 1;
+	if (sprite->velocity.y >= 4)
+	{
+		sprite->velocity.y = 4;
+	}
+}
+
+void ApplyVelocityX(Sprite* sprite)
+{
+	sprite->destination_rectangle.x += sprite->velocity.x;
+}
+
+void ApplyVelocityY(Sprite* sprite)
+{
+	sprite->destination_rectangle.y += sprite->velocity.y;
+}
+
+void CheckPlayerCollisionX(Sprite* player, Rectangle rec)
+{
+	if (CheckCollisionRecs(player->destination_rectangle, rec))
+	{
+		if (player->destination_rectangle.x > rec.x)
+			player->destination_rectangle.x = rec.x + rec.width;
+		else
+			player->destination_rectangle.x = rec.x - player->destination_rectangle.width;
+
+	}
+}
+
+void CheckPlayerCollisionY(Sprite* player, Rectangle rec)
+{
+	if (CheckCollisionRecs(player->destination_rectangle, rec))
+	{
+		if (player->destination_rectangle.y > rec.y)
+			player->destination_rectangle.y = rec.y + rec.height;
+		else
+			player->destination_rectangle.y = rec.y - player->destination_rectangle.height;
+
+	}
+}
+
+void Animation(Sprite* sprite, float animation_count)
+{
+	sprite->texture_count += sprite->destination_rectangle.width;
+	if (sprite->texture_count > sprite->destination_rectangle.width * animation_count)
+		sprite->texture_count = 0;
+}
+
 int main ()
 {	
 	// Tell the window to use vsync and work on high DPI displays
@@ -23,8 +106,9 @@ int main ()
 	SearchAndSetResourceDir("resources");
 
 	// Load a texture from the resources directory
-	Texture texture_player_idle = LoadTexture("Sima.png");
-	Texture texture_player_run = LoadTexture("Sima-Run.png");
+	Texture2D texture_player_idle = LoadTexture("Sima.png");
+	Texture2D texture_player_run = LoadTexture("Sima-Run.png");
+	Texture2D texture_platform_long = LoadTexture("Platform-Long.png");
 	
 	// Variables
 	double idle_timer = GetTime();
@@ -36,11 +120,21 @@ int main ()
 	float player_height = 64;
 	float player_width = 64;
 	float player_texture_count = 0;
-	bool player_facing_right = true;
-	bool player_moving = false;
-	Texture player_texture = texture_player_idle;
-	Rectangle source_player = { player_texture_count, 0, player_height, player_width }; // treca stvar u minus ako hoces suprotnu stranu
-	Rectangle destination_player;
+	Sprite player = (Sprite)
+	{
+		texture_player_idle,
+		(Rectangle) { player_texture_count, 0, player_height, player_width },
+		(Rectangle) { player_x, player_y, player_height, player_width },
+		false,
+		true,
+		(Vector2) {	0, 0 },
+		0
+	};
+	//bool player_facing_right = true;
+	//bool player_moving = false;
+	//Texture player_texture = texture_player_idle;
+	//Rectangle source_player = { player_texture_count, 0, player_height, player_width }; // treca stvar u minus ako hoces suprotnu stranu
+	//Rectangle destination_player;
 
 	// game loop
 	while (!WindowShouldClose())		// run the loop until the user presses ESCAPE or presses the Close button on the window
@@ -48,27 +142,72 @@ int main ()
 		// Time
 		time_elapsed = GetTime();
 
-		// Player movement
+		// Player movement (PROBAVAM DOSTA COLLISIONA ZA SAD DOK SE NE ZAVRSI MOVEMENT)
+		PlayerMovement(&player);
+		ApplyGravity(&player);
+		ApplyVelocityX(&player);
+		CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
+		CheckPlayerCollisionX(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
+		CheckPlayerCollisionX(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
+		ApplyVelocityY(&player);
+		CheckPlayerCollisionY(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
+		CheckPlayerCollisionY(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
+		CheckPlayerCollisionY(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
+
+		// Animations (Idle/Run)
+		if (player.moving)
+		{
+			player.texture = texture_player_run;
+			if (time_elapsed >= idle_timer + 0.05)
+			{
+				idle_timer = time_elapsed;
+				Animation(&player, 12);
+			}
+		}
+		else
+		{
+			player.texture = texture_player_idle;
+			if (time_elapsed >= idle_timer + 0.3)
+			{
+				idle_timer = time_elapsed;
+				Animation(&player, 3);
+			}
+		}
+
+		// Facing left/right
+		if (player.facing_right)
+			player.source_rectangle = (Rectangle){ player.texture_count, 0, player_height, player_width };
+		else
+			player.source_rectangle = (Rectangle){ player.texture_count, 0, -player_height, player_width };
+
+		/*// Gravity (OLD)
+		player_y += 2;
+
+		// Player movement (OLD)
 		if (IsKeyDown(KEY_D))
 		{
 			player_x += 2;
-			player_facing_right = true;
-			player_moving = true;
+			player.facing_right = true;
+			player.moving = true;
 		}
 		else if (IsKeyDown(KEY_A))
 		{
 			player_x -= 2;
-			player_facing_right = false;
-			player_moving = true;
+			player.facing_right = false;
+			player.moving = true;
 		}
 		else 
 		{
-			player_moving = false;
+			player.moving = false;
 		}
-		destination_player = (Rectangle){ player_x, player_y, player_height, player_width };
+		if (IsKeyPressed(KEY_SPACE))
+		{
+			player_y -= 50;
+		}
+		player.destination_player = (Rectangle){ player_x, player_y, player_height, player_width };*/
 		
-		// Idle/Run animations
-		if (!player_moving)
+		// Idle/Run animations (OLD)
+		/*if (!player_moving)
 		{
 			player_texture = texture_player_idle;
 			if (time_elapsed >= idle_timer + 0.3)
@@ -88,24 +227,31 @@ int main ()
 				if (player_texture_count > 64 * 12)
 					player_texture_count = 0;
 			}
-		}
-		// Facing left/right
-		if (player_facing_right)
-			source_player = (Rectangle){ player_texture_count, 0, player_height, player_width };
-		else
-			source_player = (Rectangle){ player_texture_count, 0, -player_height, player_width };
+		}*/
 
 		// drawing
 		BeginDrawing();
 
 		// Setup the back buffer for drawing (clear color and depth buffers)
-		ClearBackground(BLACK);
+		ClearBackground(RAYWHITE);
 
 		// draw some text using the default font
-		DrawText("OVO JE SIMA:", 200,200,20,WHITE);
+		// DrawText("OVO JE SIMA:", 200,200,20,WHITE);
 
-		// draw our texture to the screen
-		DrawTexturePro(player_texture, source_player, destination_player, (Vector2) { 32, 32 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
+		// draw player
+		DrawTexturePro(player.texture, player.source_rectangle, player.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
+		
+		// draw level (PROBA TRENUTNO)
+		float temp = 300;
+		for (int i = 0; i < 10; i++)
+		{
+			DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, 32 }, (Rectangle) { temp, 300, 64, 32 }, (Vector2) { 0, 0 }, 0, WHITE);
+			temp += 64;
+		}
+		temp = 300;
+		DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, -32 }, (Rectangle) { 268, 300, 64, 32 }, (Vector2) { 0, 0 }, -90, WHITE);
+		DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, 32 }, (Rectangle) { 940, 300, 64, 32 }, (Vector2) { 0, 0 }, 270, WHITE);
+		//DrawRectangleRec((Rectangle) { 940, 236, 32, 64 }, RED);
 		
 		// end the frame and get ready for the next one  (display frame, poll input, etc...)
 		EndDrawing();
@@ -113,7 +259,9 @@ int main ()
 
 	// cleanup
 	// unload our texture so it can be cleaned up
-	UnloadTexture(player_texture);
+	UnloadTexture(texture_player_idle);
+	UnloadTexture(texture_player_run);
+	UnloadTexture(texture_platform_long);
 
 	// destroy the window and cleanup the OpenGL context
 	CloseWindow();
