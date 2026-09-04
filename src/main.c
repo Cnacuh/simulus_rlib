@@ -18,6 +18,8 @@ typedef struct Sprite
 	Rectangle destination_rectangle;
 	bool moving;
 	bool facing_right;
+	bool on_ground;
+	bool on_wall;
 	Vector2 velocity;
 	float texture_count;
 }Sprite;
@@ -45,9 +47,14 @@ void PlayerMovement(Sprite* player)
 		player->moving = true;
 	}
 	if (IsKeyPressed(KEY_SPACE))
-	{
 		player->velocity.y = -10;
-	}
+	float old_height = player->destination_rectangle.height;
+	if (IsKeyDown(KEY_LEFT_CONTROL))
+		player->destination_rectangle.height = 32;
+	else 
+		player->destination_rectangle.height = 64;	
+	float height_diff = old_height - player->destination_rectangle.height;
+	player->destination_rectangle.y += height_diff;
 }
 
 void ApplyGravity(Sprite* sprite)
@@ -85,7 +92,7 @@ void CheckPlayerCollisionY(Sprite* player, Rectangle rec)
 {
 	if (CheckCollisionRecs(player->destination_rectangle, rec))
 	{
-		if (player->destination_rectangle.y > rec.y)
+		if (player->destination_rectangle.y > rec.y) 
 			player->destination_rectangle.y = rec.y + rec.height;
 		else
 			player->destination_rectangle.y = rec.y - player->destination_rectangle.height;
@@ -100,13 +107,30 @@ void Animation(Sprite* sprite, float animation_count)
 		sprite->texture_count = 0;
 }
 
+/* Matematicke operacije sa vektorima (sve vec postoji, za dzabe sam pravio)
+Vector2 mathVector2(char operation, Vector2 vector_a, Vector2 vector_b)
+{
+	if (operation == '+')
+		return (Vector2) { vector_a.x + vector_b.x, vector_a.y + vector_b.y };
+	else if (operation == '-')
+		return (Vector2) { vector_a.x - vector_b.x, vector_a.y - vector_b.y };
+	else if (operation == '*')
+		return (Vector2) { vector_a.x * vector_b.x, vector_a.y * vector_b.y };
+	else if (operation == '/')
+		return (Vector2) { vector_a.x / vector_b.x, vector_a.y / vector_b.y };
+	else
+		return vector_a;
+}*/
+
 int main ()
 {	
 	// Tell the window to use vsync and work on high DPI displays
 	SetConfigFlags(FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI);
 
 	// Create the window and OpenGL context
-	InitWindow(1600, 900, "SIMULUS");
+	const int screenwidth = 1600;
+	const int screenheight = 900;
+	InitWindow(screenwidth, screenheight, "SIMULUS");
 
 	// Utility function from resource_dir.h to find the resources folder and set it as the current working directory so we can load from it
 	SearchAndSetResourceDir("resources");
@@ -137,6 +161,8 @@ int main ()
 		(Rectangle) { player_x, player_y, player_width, player_height },
 		false,
 		true,
+		false,
+		false,
 		(Vector2) {	0, 0 },
 		0
 	};
@@ -148,12 +174,21 @@ int main ()
 	{
 		texture_platform_long,
 		(Rectangle) { 0, 0, platform_long_width, platform_long_height},
-		(Rectangle) { 500, 230, platform_long_width, platform_long_height},
+		(Rectangle) { 500, 230, platform_long_width, platform_long_height },
 		false,
 		true,
+		false,
+		false,
 		(Vector2) { 0,0 },
 		0
 	};
+
+	// Camera variables
+	Camera2D camera = { 0 };
+	camera.target = (Vector2) { player_x + player_width / 2, player_y + player_height / 2 };
+	camera.offset = (Vector2){ screenwidth / 2, screenheight / 2 };
+	camera.rotation = 0;
+	camera.zoom = 2;
 
 	//bool player_facing_right = true;
 	//bool player_moving = false;
@@ -206,6 +241,13 @@ int main ()
 			player.source_rectangle = (Rectangle){ player.texture_count, 0, player_width, player_height };
 		else
 			player.source_rectangle = (Rectangle){ player.texture_count, 0, -player_width, player_height };
+
+
+		// Camera
+		camera.target = (Vector2) { player.destination_rectangle.x + player.destination_rectangle.width / 2 + 50, player.destination_rectangle.y + player.destination_rectangle.height / 2};
+
+
+
 
 		/*
 		// Gravity (OLD)
@@ -263,25 +305,30 @@ int main ()
 
 		// Setup the back buffer for drawing (clear color and depth buffers)
 		ClearBackground(RAYWHITE);
+		
+		// Camera
+		BeginMode2D(camera);
+		
+			// draw level (PROBA TRENUTNO)
+			DrawTexturePro(platform.texture, platform.source_rectangle, platform.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			float temp = 300;
+			for (int i = 0; i < 10; i++)
+			{
+				DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, 32 }, (Rectangle) { temp, 300, 64, 32 }, (Vector2) { 0, 0 }, 0, WHITE);
+				temp += 64;
+			}
+			temp = 300;
+			DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, -32 }, (Rectangle) { 268, 300, 64, 32 }, (Vector2) { 0, 0 }, -90, WHITE);
+			DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, 32 }, (Rectangle) { 940, 300, 64, 32 }, (Vector2) { 0, 0 }, 270, WHITE);
+			//DrawRectangleRec((Rectangle) { 500, 230, 64, 32 }, RED);
+
+			// draw player
+			DrawTexturePro(player.texture, player.source_rectangle, player.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
+
+		EndMode2D();
 
 		// draw some text using the default font
 		// DrawText("OVO JE SIMA:", 200,200,20,WHITE);
-		
-		// draw level (PROBA TRENUTNO)
-		DrawTexturePro(platform.texture, platform.source_rectangle, platform.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-		float temp = 300;
-		for (int i = 0; i < 10; i++)
-		{
-			DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, 32 }, (Rectangle) { temp, 300, 64, 32 }, (Vector2) { 0, 0 }, 0, WHITE);
-			temp += 64;
-		}
-		temp = 300;
-		DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, -32 }, (Rectangle) { 268, 300, 64, 32 }, (Vector2) { 0, 0 }, -90, WHITE);
-		DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, 32 }, (Rectangle) { 940, 300, 64, 32 }, (Vector2) { 0, 0 }, 270, WHITE);
-		//DrawRectangleRec((Rectangle) { 500, 230, 64, 32 }, RED);
-
-		// draw player
-		DrawTexturePro(player.texture, player.source_rectangle, player.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
 		
 		// end the frame and get ready for the next one  (display frame, poll input, etc...)
 		EndDrawing();
