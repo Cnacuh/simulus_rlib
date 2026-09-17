@@ -11,23 +11,41 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 
 #include "resource_dir.h"	// utility header for SearchAndSetResourceDir
 
+// global variables
+const float player_height = 64;
+const float player_width = 64;
+const float platform_long_height = 32;
+const float platform_long_width = 64;
+
 typedef struct Sprite
 {
 	Texture2D texture;
 	Rectangle source_rectangle;
 	Rectangle destination_rectangle;
-	bool moving;
-	bool facing_right;
-	bool on_ground;
-	bool on_wall;
 	Vector2 velocity;
 	float texture_count;
 }Sprite;
 
-void PlayerMovement(Sprite* player)
+typedef struct Player
+{
+	Sprite sprite;
+	bool moving;
+	bool facing_right;
+	bool on_ground;
+	bool on_wall;
+	bool crouched;
+}Player;
+
+typedef enum SpriteType
+{
+	PLAYER,
+	PLATFORM_LONG
+}SpriteType;
+
+void PlayerMovement(Player* player)
 {
 	player->moving = false;
-	player->velocity.x = 0;
+	player->sprite.velocity.x = 0;
 	/* POKUSAJ MOMENTUMA
 	if (player->velocity.x > 0)
 		player->velocity.x -= 1;
@@ -36,25 +54,25 @@ void PlayerMovement(Sprite* player)
 	*/
 	if (IsKeyDown(KEY_D))
 	{
-		player->velocity.x = 2.5;
+		player->sprite.velocity.x = 2.5;
 		player->facing_right = true;
 		player->moving = true;
 	}
 	if (IsKeyDown(KEY_A))
 	{
-		player->velocity.x = -2.5;
+		player->sprite.velocity.x = -2.5;
 		player->facing_right = false;
 		player->moving = true;
 	}
 	if (IsKeyPressed(KEY_SPACE))
-		player->velocity.y = -10;
-	float old_height = player->destination_rectangle.height;
+		player->sprite.velocity.y = -10;
+	float old_height = player->sprite.destination_rectangle.height;
 	if (IsKeyDown(KEY_LEFT_CONTROL))
-		player->destination_rectangle.height = 32;
+		player->sprite.destination_rectangle.height = 32;
 	else 
-		player->destination_rectangle.height = 64;	
-	float height_diff = old_height - player->destination_rectangle.height;
-	player->destination_rectangle.y += height_diff;
+		player->sprite.destination_rectangle.height = 64;
+	float height_diff = old_height - player->sprite.destination_rectangle.height;
+	player->sprite.destination_rectangle.y += height_diff;
 }
 
 void ApplyGravity(Sprite* sprite)
@@ -76,26 +94,26 @@ void ApplyVelocityY(Sprite* sprite)
 	sprite->destination_rectangle.y += sprite->velocity.y;
 }
 
-void CheckPlayerCollisionX(Sprite* player, Rectangle rec)
+void CheckPlayerCollisionX(Sprite* player, Sprite* platform)
 {
-	if (CheckCollisionRecs(player->destination_rectangle, rec))
+	if (CheckCollisionRecs(player->destination_rectangle, platform->destination_rectangle))
 	{
-		if (player->destination_rectangle.x > rec.x)
-			player->destination_rectangle.x = rec.x + rec.width;
+		if (player->destination_rectangle.x > platform->destination_rectangle.x)
+			player->destination_rectangle.x = platform->destination_rectangle.x + platform->destination_rectangle.width;
 		else
-			player->destination_rectangle.x = rec.x - player->destination_rectangle.width;
+			player->destination_rectangle.x = platform->destination_rectangle.x - player->destination_rectangle.width;
 
 	}
 }
 
-void CheckPlayerCollisionY(Sprite* player, Rectangle rec)
+void CheckPlayerCollisionY(Sprite* player, Sprite* platform)
 {
-	if (CheckCollisionRecs(player->destination_rectangle, rec))
+	if (CheckCollisionRecs(player->destination_rectangle, platform->destination_rectangle))
 	{
-		if (player->destination_rectangle.y > rec.y) 
-			player->destination_rectangle.y = rec.y + rec.height;
+		if (player->destination_rectangle.y > platform->destination_rectangle.y)
+			player->destination_rectangle.y = platform->destination_rectangle.y + platform->destination_rectangle.height;
 		else
-			player->destination_rectangle.y = rec.y - player->destination_rectangle.height;
+			player->destination_rectangle.y = platform->destination_rectangle.y - player->destination_rectangle.height;
 
 	}
 }
@@ -105,6 +123,32 @@ void Animation(Sprite* sprite, float animation_count)
 	sprite->texture_count += sprite->destination_rectangle.width;
 	if (sprite->texture_count > sprite->destination_rectangle.width * animation_count)
 		sprite->texture_count = 0;
+}
+
+Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
+{
+	if (type == PLAYER)
+	{
+		return (Sprite)
+		{
+			texture,
+			(Rectangle) { 0, 0, player_width, player_height},
+			(Rectangle) { x, y, player_width, player_height},
+			(Vector2) {	0, 0},
+			0
+		};
+	}
+	else if (type == PLATFORM_LONG)
+	{
+		return (Sprite)
+		{
+			texture,
+			(Rectangle) { 0, 0, platform_long_width, platform_long_height },
+			(Rectangle) { x, y, platform_long_width, platform_long_height },
+			(Vector2) { 0, 0 },
+			0
+		};
+	}
 }
 
 /* Matematicke operacije sa vektorima (sve vec postoji, za dzabe sam pravio)
@@ -151,37 +195,19 @@ int main ()
 	// Player variables
 	int player_x = 400;
 	int player_y = 200;
-	float player_height = 64;
-	float player_width = 64;
 	float player_texture_count = 0;
-	Sprite player = (Sprite)
+	Player player = (Player)
 	{
-		texture_player_idle,
-		(Rectangle) { player_texture_count, 0, player_width, player_height },
-		(Rectangle) { player_x, player_y, player_width, player_height },
+		InitSprite(PLAYER, texture_player_idle, player_x, player_y),
 		false,
 		true,
 		false,
 		false,
-		(Vector2) {	0, 0 },
-		0
+		false
 	};
 
 	// Platform/Level variables
-	float platform_long_height = 32;
-	float platform_long_width = 64;
-	Sprite platform = (Sprite)
-	{
-		texture_platform_long,
-		(Rectangle) { 0, 0, platform_long_width, platform_long_height},
-		(Rectangle) { 500, 230, platform_long_width, platform_long_height },
-		false,
-		true,
-		false,
-		false,
-		(Vector2) { 0,0 },
-		0
-	};
+	Sprite platform = InitSprite(PLATFORM_LONG, texture_platform_long, 400, 300);
 
 	// Camera variables
 	Camera2D camera = { 0 };
@@ -204,22 +230,23 @@ int main ()
 
 		// Player movement (PROBAVAM DOSTA COLLISIONA ZA SAD DOK SE NE ZAVRSI MOVEMENT)
 		PlayerMovement(&player);
-		ApplyGravity(&player);
-		ApplyVelocityX(&player);
-		CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
-		CheckPlayerCollisionX(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
-		CheckPlayerCollisionX(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
-		CheckPlayerCollisionX(&player, platform.destination_rectangle);
-		ApplyVelocityY(&player);
-		CheckPlayerCollisionY(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
-		CheckPlayerCollisionY(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
-		CheckPlayerCollisionY(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
-		CheckPlayerCollisionY(&player, platform.destination_rectangle);
+		ApplyGravity(&player.sprite);
+		ApplyVelocityX(&player.sprite);
+		CheckPlayerCollisionX(&player.sprite, &platform);
+		ApplyVelocityY(&player.sprite);
+		CheckPlayerCollisionY(&player.sprite, &platform);
+
+		//CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
+		//CheckPlayerCollisionX(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
+		//CheckPlayerCollisionX(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
+		//CheckPlayerCollisionY(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
+		//CheckPlayerCollisionY(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
+		//CheckPlayerCollisionY(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
 
 		// Animations (Idle/Run)
 		if (player.moving)
 		{
-			player.texture = texture_player_run;
+			player.sprite.texture = texture_player_run;
 			if (time_elapsed >= animation_timer + 0.05)
 			{
 				animation_timer = time_elapsed;
@@ -228,7 +255,7 @@ int main ()
 		}
 		else
 		{
-			player.texture = texture_player_idle;
+			player.sprite.texture = texture_player_idle;
 			if (time_elapsed >= animation_timer + 0.3)
 			{
 				animation_timer = time_elapsed;
@@ -238,13 +265,13 @@ int main ()
 
 		// Facing left/right
 		if (player.facing_right)
-			player.source_rectangle = (Rectangle){ player.texture_count, 0, player_width, player_height };
+			player.sprite.source_rectangle = (Rectangle){ player.sprite.texture_count, 0, player_width, player_height };
 		else
-			player.source_rectangle = (Rectangle){ player.texture_count, 0, -player_width, player_height };
+			player.sprite.source_rectangle = (Rectangle){ player.sprite.texture_count, 0, -player_width, player_height };
 
 
 		// Camera
-		camera.target = (Vector2) { player.destination_rectangle.x + player.destination_rectangle.width / 2 + 50, player.destination_rectangle.y + player.destination_rectangle.height / 2};
+		camera.target = (Vector2) { player.sprite.destination_rectangle.x + player.sprite.destination_rectangle.width / 2 + 50, player.sprite.destination_rectangle.y + player.sprite.destination_rectangle.height / 2};
 
 
 
@@ -306,11 +333,15 @@ int main ()
 		// Setup the back buffer for drawing (clear color and depth buffers)
 		ClearBackground(RAYWHITE);
 		
+		// Background
+
 		// Camera
 		BeginMode2D(camera);
 		
 			// draw level (PROBA TRENUTNO)
 			DrawTexturePro(platform.texture, platform.source_rectangle, platform.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			
+			/*
 			float temp = 300;
 			for (int i = 0; i < 10; i++)
 			{
@@ -320,10 +351,12 @@ int main ()
 			temp = 300;
 			DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, -32 }, (Rectangle) { 268, 300, 64, 32 }, (Vector2) { 0, 0 }, -90, WHITE);
 			DrawTexturePro(texture_platform_long, (Rectangle) { 0, 0, 64, 32 }, (Rectangle) { 940, 300, 64, 32 }, (Vector2) { 0, 0 }, 270, WHITE);
+			*/
+			
 			//DrawRectangleRec((Rectangle) { 500, 230, 64, 32 }, RED);
 
 			// draw player
-			DrawTexturePro(player.texture, player.source_rectangle, player.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
+			DrawTexturePro(player.sprite.texture, player.sprite.source_rectangle, player.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
 
 		EndMode2D();
 
