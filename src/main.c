@@ -11,11 +11,20 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 
 #include "resource_dir.h"	// utility header for SearchAndSetResourceDir
 
+// macros
+#define ARRAYLENGTH(array) (sizeof(array) / sizeof((array)[0]))
+
 // global variables
 const float player_height = 64;
 const float player_width = 64;
 const float platform_long_height = 32;
 const float platform_long_width = 64;
+const float platform_short_height = 32;
+const float platform_short_width = 32;
+const float wall_height = 64;
+const float wall_width = 32;
+Rectangle player_rectangle;
+Rectangle platform_rectangle;
 
 typedef struct Sprite
 {
@@ -39,7 +48,9 @@ typedef struct Player
 typedef enum SpriteType
 {
 	PLAYER,
-	PLATFORM_LONG
+	PLATFORM_LONG,
+	PLATFORM_SHORT,
+	WALL
 }SpriteType;
 
 void PlayerMovement(Player* player)
@@ -68,9 +79,9 @@ void PlayerMovement(Player* player)
 		player->sprite.velocity.y = -10;
 	float old_height = player->sprite.destination_rectangle.height;
 	if (IsKeyDown(KEY_LEFT_CONTROL))
-		player->sprite.destination_rectangle.height = 32;
+		player->sprite.destination_rectangle.height = player_height / 2;
 	else 
-		player->sprite.destination_rectangle.height = 64;
+		player->sprite.destination_rectangle.height = player_height;
 	float height_diff = old_height - player->sprite.destination_rectangle.height;
 	player->sprite.destination_rectangle.y += height_diff;
 }
@@ -94,6 +105,7 @@ void ApplyVelocityY(Sprite* sprite)
 	sprite->destination_rectangle.y += sprite->velocity.y;
 }
 
+/* OLD
 void CheckPlayerCollisionX(Sprite* player, Sprite* platform)
 {
 	if (CheckCollisionRecs(player->destination_rectangle, platform->destination_rectangle))
@@ -115,6 +127,31 @@ void CheckPlayerCollisionY(Sprite* player, Sprite* platform)
 		else
 			player->destination_rectangle.y = platform->destination_rectangle.y - player->destination_rectangle.height;
 
+	}
+}
+*/
+
+void CheckPlayerCollisionX(Player* player, Sprite* platform)
+{
+	if (CheckCollisionRecs(player->sprite.destination_rectangle, platform->destination_rectangle))
+	{
+		if (player->sprite.velocity.x < 0) // od desno
+			player->sprite.destination_rectangle.x = platform->destination_rectangle.x + platform->destination_rectangle.width;
+		else if (player->sprite.velocity.x > 0) // od levo
+			player->sprite.destination_rectangle.x = platform->destination_rectangle.x - player->sprite.destination_rectangle.width;
+		player->sprite.velocity.x = 0;
+	}
+}
+
+void CheckPlayerCollisionY(Player* player, Sprite* platform)
+{
+	if (CheckCollisionRecs(player->sprite.destination_rectangle, platform->destination_rectangle))
+	{
+		if (player->sprite.velocity.y < 0) // od dole
+			player->sprite.destination_rectangle.y = platform->destination_rectangle.y + platform->destination_rectangle.height;
+		else if (player->sprite.velocity.y > 0) // od gore
+			player->sprite.destination_rectangle.y = platform->destination_rectangle.y - player->sprite.destination_rectangle.height;
+		player->sprite.velocity.y = 0;
 	}
 }
 
@@ -144,7 +181,29 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 		{
 			texture,
 			(Rectangle) { 0, 0, platform_long_width, platform_long_height },
-			(Rectangle) { x, y, platform_long_width, platform_long_height },
+			(Rectangle) { x, y, platform_long_width * 2, platform_long_height * 2 },
+			(Vector2) { 0, 0 },
+			0
+		};
+	}
+	else if (type == PLATFORM_SHORT)
+	{
+		return (Sprite)
+		{
+			texture,
+			(Rectangle) { 0, 0, platform_short_width, platform_short_height },
+			(Rectangle) { x, y, platform_short_width * 2, platform_short_height * 2 },
+			(Vector2) { 0, 0 },
+			0
+		};
+	}
+	else if (type == WALL)
+	{
+		return (Sprite)
+		{
+			texture, 
+			(Rectangle) { 0, 0, wall_width, wall_height },
+			(Rectangle) { x, y, wall_width * 2, wall_height * 2 },
 			(Vector2) { 0, 0 },
 			0
 		};
@@ -166,8 +225,8 @@ Vector2 mathVector2(char operation, Vector2 vector_a, Vector2 vector_b)
 		return vector_a;
 }*/
 
-int main ()
-{	
+int main()
+{
 	// Tell the window to use vsync and work on high DPI displays
 	SetConfigFlags(FLAG_VSYNC_HINT | FLAG_WINDOW_HIGHDPI);
 
@@ -178,16 +237,19 @@ int main ()
 
 	// Utility function from resource_dir.h to find the resources folder and set it as the current working directory so we can load from it
 	SearchAndSetResourceDir("resources");
-	
+
 	// FPS proba
 	//int fps = 30;
 	//void SetTargetFPS(fps);
 
 	// Load a texture from the resources directory
+	Texture2D texture_background = LoadTexture("Background.png");
 	Texture2D texture_player_idle = LoadTexture("Sima.png");
 	Texture2D texture_player_run = LoadTexture("Sima-Run.png");
 	Texture2D texture_platform_long = LoadTexture("Platform-Long.png");
-	
+	Texture2D texture_platform_short = LoadTexture("Platform-Short.png");
+	Texture2D texture_wall = LoadTexture("Wall.png");
+
 	// Variables
 	double animation_timer = GetTime();
 	double time_elapsed = GetTime();
@@ -208,6 +270,10 @@ int main ()
 
 	// Platform/Level variables
 	Sprite platform = InitSprite(PLATFORM_LONG, texture_platform_long, 400, 300);
+	Sprite platform2 = InitSprite(PLATFORM_SHORT, texture_platform_short, 600, 300);
+	Sprite platform3 = InitSprite(WALL, texture_wall, 332, 234);
+	Sprite platform4 = InitSprite(WALL, texture_wall, 700, 234);
+	Sprite platforms[] = {platform, platform2, platform3, platform4};
 
 	// Camera variables
 	Camera2D camera = { 0 };
@@ -232,9 +298,11 @@ int main ()
 		PlayerMovement(&player);
 		ApplyGravity(&player.sprite);
 		ApplyVelocityX(&player.sprite);
-		CheckPlayerCollisionX(&player.sprite, &platform);
+		for (int i = 0; i < ARRAYLENGTH(platforms); i++)
+			CheckPlayerCollisionX(&player, &platforms[i]);
 		ApplyVelocityY(&player.sprite);
-		CheckPlayerCollisionY(&player.sprite, &platform);
+		for (int i = 0; i < ARRAYLENGTH(platforms); i++)
+			CheckPlayerCollisionY(&player, &platforms[i]);
 
 		//CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
 		//CheckPlayerCollisionX(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
@@ -326,7 +394,18 @@ int main ()
 			}
 		}
 		*/
-
+		// PLAYER INFO
+		if (IsKeyPressed(KEY_I))
+		{
+			printf("p width: %0f", player.sprite.destination_rectangle.width);
+			printf("\n");
+			printf("p height: %0f", player.sprite.destination_rectangle.height);
+			printf("\n");
+			printf("p x: %0f", player.sprite.destination_rectangle.x);
+			printf("\n");
+			printf("p y: %0f", player.sprite.destination_rectangle.y);
+			printf("\n");
+		}
 		// drawing
 		BeginDrawing();
 
@@ -334,12 +413,14 @@ int main ()
 		ClearBackground(RAYWHITE);
 		
 		// Background
+		DrawTextureEx(texture_background, (Vector2) {0, 0}, 0, 2.5, WHITE);
 
 		// Camera
 		BeginMode2D(camera);
 		
 			// draw level (PROBA TRENUTNO)
-			DrawTexturePro(platform.texture, platform.source_rectangle, platform.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			for (int i = 0; i < ARRAYLENGTH(platforms); i++)
+				DrawTexturePro(platforms[i].texture, platforms[i].source_rectangle, platforms[i].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			
 			/*
 			float temp = 300;
