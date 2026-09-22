@@ -8,8 +8,8 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 */
 
 #include "raylib.h"
-
 #include "resource_dir.h"	// utility header for SearchAndSetResourceDir
+#include <math.h>
 
 // macros
 #define ARRAYLENGTH(array) (sizeof(array) / sizeof((array)[0]))
@@ -26,8 +26,17 @@ const float wall_width = 32;
 Rectangle player_rectangle;
 Rectangle platform_rectangle;
 
+typedef enum SpriteType
+{
+	PLAYER,
+	PLATFORM_LONG,
+	PLATFORM_SHORT,
+	WALL
+}SpriteType;
+
 typedef struct Sprite
 {
+	SpriteType type;
 	Texture2D texture;
 	Rectangle source_rectangle;
 	Rectangle destination_rectangle;
@@ -38,6 +47,8 @@ typedef struct Sprite
 typedef struct Player
 {
 	Sprite sprite;
+	Rectangle collision_rectangle;
+	bool alive;
 	bool moving;
 	bool facing_right;
 	bool on_ground;
@@ -45,13 +56,12 @@ typedef struct Player
 	bool crouched;
 }Player;
 
-typedef enum SpriteType
+typedef struct Platform
 {
-	PLAYER,
-	PLATFORM_LONG,
-	PLATFORM_SHORT,
-	WALL
-}SpriteType;
+	Sprite sprite;
+	Rectangle collision_rectangle;
+	bool ground;
+}Platform;
 
 void PlayerMovement(Player* player)
 {
@@ -131,34 +141,54 @@ void CheckPlayerCollisionY(Sprite* player, Sprite* platform)
 }
 */
 
-void CheckPlayerCollisionX(Player* player, Sprite* platform)
+void UpdatePlayerCollision(Player* player)
 {
-	if (CheckCollisionRecs(player->sprite.destination_rectangle, platform->destination_rectangle))
+	player->collision_rectangle.x = player->sprite.destination_rectangle.x + 16;
+	player->collision_rectangle.y = player->sprite.destination_rectangle.y;
+	player->collision_rectangle.width = player->sprite.destination_rectangle.width - 32;
+	player->collision_rectangle.height = player->sprite.destination_rectangle.height;
+}
+
+void UpdatePlatformCollision(Platform* platform)
+{
+	platform->collision_rectangle.x = platform->sprite.destination_rectangle.x + 8;
+	platform->collision_rectangle.y = platform->sprite.destination_rectangle.y + 16;
+	platform->collision_rectangle.width = platform->sprite.destination_rectangle.width - 16;
+	platform->collision_rectangle.height = platform->sprite.destination_rectangle.height - 32;
+}
+
+void CheckPlayerCollisionX(Player* player, Platform* platform)
+{
+	UpdatePlayerCollision(player);
+	UpdatePlatformCollision(platform);
+	if (CheckCollisionRecs(player->collision_rectangle, platform->collision_rectangle))
 	{
 		if (player->sprite.velocity.x < 0) // od desno
-			player->sprite.destination_rectangle.x = platform->destination_rectangle.x + platform->destination_rectangle.width;
+			player->sprite.destination_rectangle.x = platform->collision_rectangle.x + platform->collision_rectangle.width - 16;
 		else if (player->sprite.velocity.x > 0) // od levo
-			player->sprite.destination_rectangle.x = platform->destination_rectangle.x - player->sprite.destination_rectangle.width;
+			player->sprite.destination_rectangle.x = platform->collision_rectangle.x - player->collision_rectangle.width - 16;
 		player->sprite.velocity.x = 0;
 	}
 }
 
-void CheckPlayerCollisionY(Player* player, Sprite* platform)
+void CheckPlayerCollisionY(Player* player, Platform* platform)
 {
-	if (CheckCollisionRecs(player->sprite.destination_rectangle, platform->destination_rectangle))
+	UpdatePlayerCollision(player);
+	UpdatePlatformCollision(platform);
+	if (CheckCollisionRecs(player->collision_rectangle, platform->collision_rectangle))
 	{
 		if (player->sprite.velocity.y < 0) // od dole
-			player->sprite.destination_rectangle.y = platform->destination_rectangle.y + platform->destination_rectangle.height;
+			player->sprite.destination_rectangle.y = platform->collision_rectangle.y + platform->collision_rectangle.height;
 		else if (player->sprite.velocity.y > 0) // od gore
-			player->sprite.destination_rectangle.y = platform->destination_rectangle.y - player->sprite.destination_rectangle.height;
+			player->sprite.destination_rectangle.y = platform->collision_rectangle.y - player->collision_rectangle.height;
 		player->sprite.velocity.y = 0;
 	}
 }
 
 void Animation(Sprite* sprite, float animation_count)
 {
-	sprite->texture_count += sprite->destination_rectangle.width;
-	if (sprite->texture_count > sprite->destination_rectangle.width * animation_count)
+	sprite->texture_count += fabsf(sprite->source_rectangle.width);
+	if (sprite->texture_count >= fabsf(sprite->source_rectangle.width) * animation_count)
 		sprite->texture_count = 0;
 }
 
@@ -168,6 +198,7 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 	{
 		return (Sprite)
 		{
+			PLAYER,
 			texture,
 			(Rectangle) { 0, 0, player_width, player_height},
 			(Rectangle) { x, y, player_width, player_height},
@@ -179,6 +210,7 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 	{
 		return (Sprite)
 		{
+			PLATFORM_LONG,
 			texture,
 			(Rectangle) { 0, 0, platform_long_width, platform_long_height },
 			(Rectangle) { x, y, platform_long_width * 2, platform_long_height * 2 },
@@ -190,6 +222,7 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 	{
 		return (Sprite)
 		{
+			PLATFORM_SHORT,
 			texture,
 			(Rectangle) { 0, 0, platform_short_width, platform_short_height },
 			(Rectangle) { x, y, platform_short_width * 2, platform_short_height * 2 },
@@ -201,6 +234,7 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 	{
 		return (Sprite)
 		{
+			WALL,
 			texture, 
 			(Rectangle) { 0, 0, wall_width, wall_height },
 			(Rectangle) { x, y, wall_width * 2, wall_height * 2 },
@@ -208,6 +242,21 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 			0
 		};
 	}
+}
+
+Platform InitPlatforms(SpriteType type, Texture2D texture, float x, float y)
+{
+	Platform platform = (Platform)
+	{
+		InitSprite(type, texture, x, y),
+		(Rectangle) { 0, 0, 0, 0 },
+		true
+	};
+	platform.collision_rectangle.x = platform.sprite.destination_rectangle.x + 8;
+	platform.collision_rectangle.y = platform.sprite.destination_rectangle.y + 8;
+	platform.collision_rectangle.width = platform.sprite.destination_rectangle.width - 16;
+	platform.collision_rectangle.height = platform.sprite.destination_rectangle.height - 16;
+	return platform;
 }
 
 /* Matematicke operacije sa vektorima (sve vec postoji, za dzabe sam pravio)
@@ -251,7 +300,8 @@ int main()
 	Texture2D texture_wall = LoadTexture("Wall.png");
 
 	// Variables
-	double animation_timer = GetTime();
+	double player_animation_timer = GetTime();
+	double platform_animation_timer = GetTime();
 	double time_elapsed = GetTime();
 
 	// Player variables
@@ -261,6 +311,8 @@ int main()
 	Player player = (Player)
 	{
 		InitSprite(PLAYER, texture_player_idle, player_x, player_y),
+		(Rectangle) { player_x, player_y, player_width, player_height },
+		true,
 		false,
 		true,
 		false,
@@ -269,11 +321,11 @@ int main()
 	};
 
 	// Platform/Level variables
-	Sprite platform = InitSprite(PLATFORM_LONG, texture_platform_long, 400, 300);
-	Sprite platform2 = InitSprite(PLATFORM_SHORT, texture_platform_short, 600, 300);
-	Sprite platform3 = InitSprite(WALL, texture_wall, 332, 234);
-	Sprite platform4 = InitSprite(WALL, texture_wall, 700, 234);
-	Sprite platforms[] = {platform, platform2, platform3, platform4};
+	Platform platform = InitPlatforms(PLATFORM_LONG, texture_platform_long, 400, 300);
+	Platform platform2 = InitPlatforms(PLATFORM_SHORT, texture_platform_short, 600, 300);
+	Platform platform3 = InitPlatforms(WALL, texture_wall, 332, 234);
+	Platform platform4 = InitPlatforms(WALL, texture_wall, 700, 234);
+	Platform platforms[] = {platform, platform2, platform3, platform4};
 
 	// Camera variables
 	Camera2D camera = { 0 };
@@ -311,38 +363,45 @@ int main()
 		//CheckPlayerCollisionY(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
 		//CheckPlayerCollisionY(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
 
-		// Animations (Idle/Run)
+		// player animations (Idle/Run)
 		if (player.moving)
 		{
 			player.sprite.texture = texture_player_run;
-			if (time_elapsed >= animation_timer + 0.05)
+			if (time_elapsed >= player_animation_timer + 0.05)
 			{
-				animation_timer = time_elapsed;
-				Animation(&player, 12);
+				player_animation_timer = time_elapsed;
+				Animation(&player.sprite, 12);
 			}
 		}
 		else
 		{
 			player.sprite.texture = texture_player_idle;
-			if (time_elapsed >= animation_timer + 0.3)
+			if (time_elapsed >= player_animation_timer + 0.4)
 			{
-				animation_timer = time_elapsed;
-				Animation(&player, 3);
+				player_animation_timer = time_elapsed;
+				Animation(&player.sprite, 3);
 			}
 		}
-
-		// Facing left/right
+		// facing left/right (ovo je zapravo animacija deo)
 		if (player.facing_right)
 			player.sprite.source_rectangle = (Rectangle){ player.sprite.texture_count, 0, player_width, player_height };
 		else
 			player.sprite.source_rectangle = (Rectangle){ player.sprite.texture_count, 0, -player_width, player_height };
 
 
+		// platform animations
+		if (time_elapsed >= platform_animation_timer + 1)
+		{
+			platform_animation_timer = time_elapsed;
+			for (int i = 0; i < ARRAYLENGTH(platforms); i++)
+			{
+				Animation(&platforms[i], 3);
+				platforms[i].sprite.source_rectangle = (Rectangle){ platforms[i].sprite.texture_count, 0, platforms[i].sprite.source_rectangle.width, platforms[i].sprite.source_rectangle.height };
+			}
+		}
+
 		// Camera
 		camera.target = (Vector2) { player.sprite.destination_rectangle.x + player.sprite.destination_rectangle.width / 2 + 50, player.sprite.destination_rectangle.y + player.sprite.destination_rectangle.height / 2};
-
-
-
 
 		/*
 		// Gravity (OLD)
@@ -420,7 +479,7 @@ int main()
 		
 			// draw level (PROBA TRENUTNO)
 			for (int i = 0; i < ARRAYLENGTH(platforms); i++)
-				DrawTexturePro(platforms[i].texture, platforms[i].source_rectangle, platforms[i].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				DrawTexturePro(platforms[i].sprite.texture, platforms[i].sprite.source_rectangle, platforms[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			
 			/*
 			float temp = 300;
@@ -450,9 +509,12 @@ int main()
 
 	// cleanup
 	// unload our texture so it can be cleaned up
+	UnloadTexture(texture_background);
 	UnloadTexture(texture_player_idle);
 	UnloadTexture(texture_player_run);
 	UnloadTexture(texture_platform_long);
+	UnloadTexture(texture_platform_short);
+	UnloadTexture(texture_wall);
 
 	// destroy the window and cleanup the OpenGL context
 	CloseWindow();
