@@ -28,6 +28,8 @@ const float WALL_WIDTH = 32;
 const float SPIKE_HEIGHT = 32;
 const float SPIKE_WIDTH = 32;
 const float MAX_DELTA_TIME = 0.05;
+const float DEAD_Y_ZONE = 500;
+const int MAX_JUMPS = 2;
 
 typedef enum SpriteType
 {
@@ -60,6 +62,8 @@ typedef struct Player
 	bool on_wall;
 	bool crouched;
 	bool dashing;
+	int jumps;
+	int dashes;
 }Player;
 
 typedef struct Platform
@@ -140,10 +144,17 @@ void PlayerMovement(Player* player, double delta_time)
 		player->facing_right = false;
 		player->moving = true;
 	}
-	if (IsKeyPressed(KEY_SPACE))
-		player->sprite.velocity.y = -jump_speed;
-	if (IsKeyPressed(KEY_LEFT_SHIFT))
+	if (player->on_ground)
+		player->jumps = MAX_JUMPS;
+	if (IsKeyPressed(KEY_SPACE) && player->jumps > 0)
 	{
+		player->jumps--;
+		player->sprite.velocity.y = -jump_speed;
+		player->on_ground = false;	
+	}
+	if (IsKeyPressed(KEY_LEFT_SHIFT) && player->dashes > 0)
+	{
+		player->dashes--;
 		player->dashing = true;
 		if (player->facing_right)
 			player->sprite.velocity.x = dash_speed;
@@ -247,7 +258,10 @@ void CheckPlayerCollisionY(Player* player, Platform* platform)
 		if (player->sprite.velocity.y < 0) // od dole
 			player->sprite.destination_rectangle.y = platform->collision.y + platform->collision.height + 4;
 		else if (player->sprite.velocity.y > 0) // od gore
+		{
+			player->on_ground = true;
 			player->sprite.destination_rectangle.y = platform->collision.y - player->collision.height - 2;
+		}
 		player->sprite.velocity.y = 0;
 	}
 	UpdatePlayerCollision(player);
@@ -434,6 +448,7 @@ int main()
 	Texture2D texture_background = LoadTexture("Background.png");
 	Texture2D texture_player_idle = LoadTexture("Sima.png");
 	Texture2D texture_player_run = LoadTexture("Sima-Run.png");
+	Texture2D texture_player_dead = LoadTexture("Sima-Dead.png");
 	Texture2D texture_platform_long = LoadTexture("Platform-Long.png");
 	Texture2D texture_platform_short = LoadTexture("Platform-Short.png");
 	Texture2D texture_wall = LoadTexture("Wall.png");
@@ -462,8 +477,11 @@ int main()
 		false,
 		false,
 		false,
-		false
+		false,
+		MAX_JUMPS,
+		5
 	};
+	char dashes_left[10];
 
 	// Platform/Level variables
 	Platform platform = InitPlatform1(PLATFORM_LONG, texture_platform_long, 400, 300);
@@ -471,6 +489,9 @@ int main()
 	Platform platform3 = InitPlatform1(WALL, texture_wall, 332, 234);
 	Platform platform4 = InitPlatform1(WALL, texture_wall, 700, 234);
 	Platform platforms[] = {platform, platform2, platform3, platform4};
+	Wall wall1 = InitWall(texture_wall, texture_platform_long, 800, 300);
+	Spike spike1 = InitSpike(true, texture_spike, texture_platform_short, 100, 300);
+	Spike spike2 = InitSpike(false, texture_spike, texture_platform_long, 180, 300);
 
 	// Camera variables
 	Camera2D camera = { 0 };
@@ -497,15 +518,21 @@ int main()
 			delta_time = MAX_DELTA_TIME;
 
 		// Player movement (PROBAVAM DOSTA COLLISIONA ZA SAD DOK SE NE ZAVRSI MOVEMENT)
-		PlayerMovement(&player, delta_time);
-		if (!player.dashing && player.alive)
-			ApplyGravity(&player.sprite, delta_time);
-		ApplyVelocityX(&player.sprite, delta_time);
-		for (int i = 0; i < ARRAYLENGTH(platforms); i++)
-			CheckPlayerCollisionX(&player, &platforms[i]);
-		ApplyVelocityY(&player.sprite, delta_time);
-		for (int i = 0; i < ARRAYLENGTH(platforms); i++)
-			CheckPlayerCollisionY(&player, &platforms[i]);
+		if (player.alive)
+		{
+			sprintf(dashes_left, "Dashes:%d", player.dashes);
+			PlayerMovement(&player, delta_time);
+			if (!player.dashing)
+				ApplyGravity(&player.sprite, delta_time);
+			ApplyVelocityX(&player.sprite, delta_time);
+			for (int i = 0; i < ARRAYLENGTH(platforms); i++)
+				CheckPlayerCollisionX(&player, &platforms[i]);
+			ApplyVelocityY(&player.sprite, delta_time);
+			for (int i = 0; i < ARRAYLENGTH(platforms); i++)
+				CheckPlayerCollisionY(&player, &platforms[i]);
+			if (player.collision.y > DEAD_Y_ZONE)
+				player.alive = false;
+		}
 
 		//CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
 		//CheckPlayerCollisionX(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
@@ -514,12 +541,13 @@ int main()
 		//CheckPlayerCollisionY(&player, (Rectangle) { 268, 236, 32, 64 });	//PROBA
 		//CheckPlayerCollisionY(&player, (Rectangle) { 940, 236, 32, 64 });	//PROBA
 		//printf("%s", player.on_ground? "on ground" : "");
-		Wall wall1 = InitWall(texture_wall, texture_platform_long, 800, 300);
-		Spike spike1 = InitSpike(true, texture_spike, texture_platform_short, 100, 300);
-		Spike spike2 = InitSpike(false, texture_spike, texture_platform_long, 180, 300);
 
-		// player animations (Idle/Run)
-		if (player.moving)
+		// player animations (Idle/Run/Dead)
+		if (!player.alive)
+		{
+			player.sprite.texture = texture_player_dead;
+		}
+		else if (player.moving)
 		{
 			player.sprite.texture = texture_player_run;
 			Animation(&player.sprite, 12, 15, delta_time);
@@ -659,8 +687,14 @@ int main()
 
 		EndMode2D();
 
-		// FPS
-		DrawText(fps_text, 0, 0, 50, RED);
+		// UI
+		DrawText(fps_text, 5, 0, 50, RED); // fps
+		if(player.dashes > 0) 
+		{ 
+			DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, YELLOW);
+		}
+		else
+			DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, RED);
 		
 		// end the frame and get ready for the next one  (display frame, poll input, etc...)
 		EndDrawing();
@@ -671,6 +705,7 @@ int main()
 	UnloadTexture(texture_background);
 	UnloadTexture(texture_player_idle);
 	UnloadTexture(texture_player_run);
+	UnloadTexture(texture_player_dead);
 	UnloadTexture(texture_platform_long);
 	UnloadTexture(texture_platform_short);
 	UnloadTexture(texture_wall);
