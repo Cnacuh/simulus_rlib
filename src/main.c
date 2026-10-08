@@ -98,6 +98,7 @@ typedef struct Spike
 
 typedef struct Crystal
 {
+	bool active;
 	Sprite sprite;
 	Rectangle collision;
 }Crystal;
@@ -110,7 +111,6 @@ typedef struct Obstacle
 		Platform platform;
 		Wall wall;
 		Spike spike;
-		Crystal crystal;
 	};
 }Obstacle;
 
@@ -284,13 +284,27 @@ void UpdateObstacleCollision(Obstacle* obstacle)
 			obstacle->spike.collision[1].radius = obstacle->spike.sprite[1].destination_rectangle.width / 6;
 		}
 	}
-	else if (obstacle->type == CRYSTAL)
+}
+
+void UpdateCrystalCollision(Crystal* crystal)
+{
+	if (crystal->active)
 	{
-		obstacle->crystal.collision.x = obstacle->crystal.sprite.destination_rectangle.x + 24;
-		obstacle->crystal.collision.y = obstacle->crystal.sprite.destination_rectangle.y + 16;
-		obstacle->crystal.collision.width = obstacle->crystal.sprite.destination_rectangle.width - 48;
-		obstacle->crystal.collision.height = obstacle->crystal.sprite.destination_rectangle.height - 32;
+		crystal->collision.x = crystal->sprite.destination_rectangle.x + 24;
+		crystal->collision.y = crystal->sprite.destination_rectangle.y + 16;
+		crystal->collision.width = crystal->sprite.destination_rectangle.width - 48;
+		crystal->collision.height = crystal->sprite.destination_rectangle.height - 32;
 	}
+}
+
+void DeactivateCrystal(Crystal* crystal)
+{
+	crystal->collision.x = 0;
+	crystal->collision.y = 0;
+	crystal->collision.width = 0;
+	crystal->collision.height = 0;
+	crystal->active = false;
+	crystal->sprite = (Sprite){ 0 };
 }
 
 /*
@@ -329,10 +343,11 @@ void CheckPlayerCollisionY(Player* player, Platform* platform)
 	UpdatePlatformCollision(platform);
 }
 */
-void CheckPlayerCollisionX(Player* player, Obstacle* obstacle)
+void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
+	UpdateCrystalCollision(crystal);
 	if (obstacle->type == PLATFORM_LONG || obstacle->type == PLATFORM_SHORT)
 	{
 		if (CheckCollisionRecs(player->collision, obstacle->platform.collision))
@@ -374,18 +389,21 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle)
 			player->sprite.velocity.x = 0;
 		}
 	}
-	else if (obstacle->type == CRYSTAL)
+	if (CheckCollisionRecs(player->collision, crystal->collision))
 	{
-
+		DeactivateCrystal(crystal);
+		player->dashes += 5;
 	}
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
+	UpdateCrystalCollision(crystal);
 }
 
-void CheckPlayerCollisionY(Player* player, Obstacle* obstacle)
+void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
+	UpdateCrystalCollision(crystal);
 	if (obstacle->type == PLATFORM_LONG || obstacle->type == PLATFORM_SHORT)
 	{
 		if (CheckCollisionRecs(player->collision, obstacle->platform.collision))
@@ -443,6 +461,7 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle)
 			if (CheckCollisionCircleRec(obstacle->spike.collision[0].center, obstacle->spike.collision[0].radius, player->collision))
 			{
 				player->alive = false;
+				player->sprite.destination_rectangle.y += 12;
 				return;
 			}
 		}
@@ -451,21 +470,25 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle)
 			if (CheckCollisionCircleRec(obstacle->spike.collision[0].center, obstacle->spike.collision[0].radius, player->collision))
 			{
 				player->alive = false;
+				player->sprite.destination_rectangle.y += 12;
 				return;
 			}
 			if (CheckCollisionCircleRec(obstacle->spike.collision[1].center, obstacle->spike.collision[1].radius, player->collision))
 			{
 				player->alive = false;
+				player->sprite.destination_rectangle.y += 12;
 				return;
 			}
 		}
 	}
-	else if (obstacle->type == CRYSTAL)
+	if (CheckCollisionRecs(player->collision, crystal->collision))
 	{
-
+		DeactivateCrystal(crystal);
+		player->dashes += 5;
 	}
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
+	UpdateCrystalCollision(crystal);
 }
 
 void Animation(Sprite* sprite, float animation_count, float fps, float delta_time)
@@ -628,6 +651,7 @@ Crystal InitCrystal(Texture2D texture, float x, float y)
 {
 	Crystal crystal = (Crystal)
 	{
+		true,
 		InitSprite(CRYSTAL, texture, x, y),
 		(Rectangle) { 0, 0, 0, 0 },
 	};
@@ -711,22 +735,21 @@ int main()
 	char dashes_left[10];
 
 	// Platform/Level variables
-	Platform platform = InitPlatform1(PLATFORM_LONG, texture_platform_long, 400, 300);
+	Platform platform1 = InitPlatform1(PLATFORM_LONG, texture_platform_long, 400, 300);
 	Platform platform2 = InitPlatform1(PLATFORM_SHORT, texture_platform_short, 600, 300);
 	//Platform platform3 = InitPlatform1(WALL, texture_wall, 332, 234);
 	//Platform platform4 = InitPlatform1(WALL, texture_wall, 700, 234);
 	//Platform platforms[] = {platform, platform2, platform3, platform4};
-	Wall wall1 = InitWall(texture_wall, texture_platform_long, 700, 300);
+	Wall wall = InitWall(texture_wall, texture_platform_long, 700, 300);
 	Spike spike1 = InitSpike(true, texture_spike, texture_platform_short, 150, 300);
 	Spike spike2 = InitSpike(false, texture_spike, texture_platform_long, 230, 300);
 	Crystal crystal = InitCrystal(texture_crystal, 500, 200);
-	Obstacle obstacle1 = { .type = PLATFORM_LONG, .platform = platform };
+	Obstacle obstacle1 = { .type = PLATFORM_LONG, .platform = platform1 };
 	Obstacle obstacle2 = { .type = PLATFORM_SHORT, .platform = platform2 };
-	Obstacle obstacle3 = { .type = WALL, .wall = wall1 };
+	Obstacle obstacle3 = { .type = WALL, .wall = wall };
 	Obstacle obstacle4 = { .type = SPIKE, .spike = spike1 };
 	Obstacle obstacle5 = { .type = SPIKE, .spike = spike2 };
-	Obstacle obstacle6 = { .type = CRYSTAL, .crystal = crystal };
-	Obstacle obstacles[] = { obstacle1, obstacle2, obstacle3, obstacle4, obstacle5, obstacle6 };
+	Obstacle obstacles[] = { obstacle1, obstacle2, obstacle3, obstacle4, obstacle5 };
 
 
 	// Camera variables
@@ -762,10 +785,10 @@ int main()
 				ApplyGravity(&player.sprite, delta_time);
 			ApplyVelocityX(&player.sprite, delta_time);
 			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionX(&player, &obstacles[i]);
+				CheckPlayerCollisionX(&player, &obstacles[i], &crystal);
 			ApplyVelocityY(&player.sprite, delta_time);
 			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionY(&player, &obstacles[i]);
+				CheckPlayerCollisionY(&player, &obstacles[i], &crystal);
 			if (player.collision.y > DEAD_Y_ZONE)
 				player.alive = false;
 		}
@@ -801,11 +824,38 @@ int main()
 
 
 		// platform animations
-		//for (int i = 0; i < ARRAYLENGTH(platforms); i++)
-		//{
-			//Animation(&platforms[i], 3, 1.5, delta_time);
-			//platforms[i].sprite.source_rectangle = (Rectangle){ platforms[i].sprite.texture_count, 0, platforms[i].sprite.source_rectangle.width, platforms[i].sprite.source_rectangle.height };
-		//}
+		for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
+		{
+			if (obstacles[i].type == PLATFORM_LONG || obstacles[i].type == PLATFORM_SHORT)
+			{
+				Animation(&obstacles[i].platform.sprite, 3, 1.5, delta_time);
+				obstacles[i].platform.sprite.source_rectangle = (Rectangle){ obstacles[i].platform.sprite.texture_count, 0, obstacles[i].platform.sprite.source_rectangle.width, obstacles[i].platform.sprite.source_rectangle.height };
+			}
+			else if (obstacles[i].type == WALL)
+			{
+				Animation(&obstacles[i].wall.platform.sprite, 3, 1.5, delta_time);
+				obstacles[i].wall.platform.sprite.source_rectangle = (Rectangle){ obstacles[i].wall.platform.sprite.texture_count, 0, obstacles[i].wall.platform.sprite.source_rectangle.width, obstacles[i].wall.platform.sprite.source_rectangle.height };
+				Animation(&obstacles[i].wall.sprite, 3, 1.5, delta_time);
+				obstacles[i].wall.sprite.source_rectangle = (Rectangle){ obstacles[i].wall.sprite.texture_count, 0, obstacles[i].wall.sprite.source_rectangle.width, obstacles[i].wall.sprite.source_rectangle.height };
+			}
+			else if (obstacles[i].type == SPIKE)
+			{
+				Animation(&obstacles[i].spike.platform.sprite, 3, 1.5, delta_time);
+				obstacles[i].spike.platform.sprite.source_rectangle = (Rectangle){ obstacles[i].spike.platform.sprite.texture_count, 0, obstacles[i].spike.platform.sprite.source_rectangle.width, obstacles[i].spike.platform.sprite.source_rectangle.height };
+				if (obstacles[i].spike.single)
+				{
+					Animation(&obstacles[i].spike.sprite[0], 12, 6, delta_time);
+					obstacles[i].spike.sprite[0].source_rectangle = (Rectangle){obstacles[i].spike.sprite[0].texture_count, 0, obstacles[i].spike.sprite[0].source_rectangle.width, obstacles[i].spike.sprite[0].source_rectangle.height};
+				}
+				else
+				{
+					Animation(&obstacles[i].spike.sprite[0], 12, 6, delta_time);
+					obstacles[i].spike.sprite[0].source_rectangle = (Rectangle){ obstacles[i].spike.sprite[0].texture_count, 0, obstacles[i].spike.sprite[0].source_rectangle.width, obstacles[i].spike.sprite[0].source_rectangle.height };
+					Animation(&obstacles[i].spike.sprite[1], 12, 6, delta_time);
+					obstacles[i].spike.sprite[1].source_rectangle = (Rectangle){ obstacles[i].spike.sprite[1].texture_count, 0, obstacles[i].spike.sprite[1].source_rectangle.width, obstacles[i].spike.sprite[1].source_rectangle.height };
+				}
+			}
+		}
 
 		// Camera
 		camera.target = (Vector2) { player.sprite.destination_rectangle.x + player.sprite.destination_rectangle.width / 2 + 50, player.sprite.destination_rectangle.y + player.sprite.destination_rectangle.height / 2};
@@ -907,13 +957,11 @@ int main()
 						DrawTexturePro(obstacles[i].spike.sprite[1].texture, obstacles[i].spike.sprite[1].source_rectangle, obstacles[i].spike.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 					}
 				}
-				else if (obstacles[i].type == CRYSTAL)
-				{
-					DrawTexturePro(obstacles[i].crystal.sprite.texture, obstacles[i].crystal.sprite.source_rectangle, obstacles[i].crystal.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-				}
 				//DrawTexturePro(platforms[i].sprite.texture, platforms[i].sprite.source_rectangle, platforms[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 				//DrawRectangleRec(platforms[i].collision, RED);
 			}
+			DrawTexturePro(crystal.sprite.texture, crystal.sprite.source_rectangle, crystal.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+
 			// proba asseta
 			//DrawTexturePro(wall1.platform.sprite.texture, wall1.platform.sprite.source_rectangle, wall1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 		    //DrawTexturePro(wall1.sprite.texture, wall1.sprite.source_rectangle, wall1.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
@@ -962,6 +1010,7 @@ int main()
 	UnloadTexture(texture_platform_short);
 	UnloadTexture(texture_wall);
 	UnloadTexture(texture_spike);
+	UnloadTexture(texture_crystal);
 
 	// destroy the window and cleanup the OpenGL context
 	CloseWindow();
