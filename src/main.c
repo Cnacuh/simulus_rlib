@@ -29,9 +29,12 @@ const float SPIKE_HEIGHT = 32;
 const float SPIKE_WIDTH = 32;
 const float CRYSTAL_HEIGHT = 64;
 const float CRYSTAL_WIDTH = 64;
+const float BUTTON_HEIGHT = 64;
+const float BUTTON_WIDTH = 64;
 const float MAX_DELTA_TIME = 0.05;
 const float DEAD_Y_ZONE = 500;
 const int MAX_JUMPS = 2;
+const int LEVEL = 10;
 
 typedef enum SpriteType
 {
@@ -40,7 +43,8 @@ typedef enum SpriteType
 	PLATFORM_SHORT,
 	WALL,
 	SPIKE,
-	CRYSTAL
+	CRYSTAL,
+	BUTTON
 }SpriteType;
 
 typedef struct Sprite
@@ -103,6 +107,13 @@ typedef struct Crystal
 	Rectangle collision;
 }Crystal;
 
+typedef struct Button
+{
+	Platform platform;
+	Sprite sprite;
+	Rectangle collision;
+}Button;
+
 typedef struct Obstacle
 {
 	SpriteType type;
@@ -111,6 +122,7 @@ typedef struct Obstacle
 		Platform platform;
 		Wall wall;
 		Spike spike;
+		Button button;
 	};
 }Obstacle;
 
@@ -284,6 +296,13 @@ void UpdateObstacleCollision(Obstacle* obstacle)
 			obstacle->spike.collision[1].radius = obstacle->spike.sprite[1].destination_rectangle.width / 6;
 		}
 	}
+	else if (obstacle->type == BUTTON)
+	{
+		obstacle->button.collision.x = obstacle->button.sprite.destination_rectangle.x + 28;
+		obstacle->button.collision.y = obstacle->button.sprite.destination_rectangle.y + 18;
+		obstacle->button.collision.width = obstacle->button.sprite.destination_rectangle.width - 56;
+		obstacle->button.collision.height = obstacle->button.sprite.destination_rectangle.height - 34;
+	}
 }
 
 void UpdateCrystalCollision(Crystal* crystal)
@@ -389,6 +408,22 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal)
 			player->sprite.velocity.x = 0;
 		}
 	}
+	else if (obstacle->type == BUTTON)
+	{
+		if (CheckCollisionRecs(player->collision, obstacle->button.platform.collision))
+		{
+			if (player->sprite.velocity.x < 0) // od desno
+				player->sprite.destination_rectangle.x = obstacle->button.platform.collision.x + obstacle->button.platform.collision.width - 18;
+			else if (player->sprite.velocity.x > 0) // od levo
+				player->sprite.destination_rectangle.x = obstacle->button.platform.collision.x - player->collision.width - 18;
+			player->sprite.velocity.x = 0;
+		}
+		if (CheckCollisionRecs(player->collision, obstacle->button.collision))
+		{
+			if (IsKeyPressed(KEY_E))
+				printf("Level Complete");
+		}
+	}
 	if (CheckCollisionRecs(player->collision, crystal->collision))
 	{
 		DeactivateCrystal(crystal);
@@ -479,6 +514,25 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal)
 				player->sprite.destination_rectangle.y += 12;
 				return;
 			}
+		}
+	}
+	else if (obstacle->type == BUTTON)
+	{
+		if (CheckCollisionRecs(player->collision, obstacle->button.platform.collision))
+		{
+			if (player->sprite.velocity.y < 0) // od dole
+				player->sprite.destination_rectangle.y = obstacle->button.platform.collision.y + obstacle->button.platform.collision.height + 14;
+			else if (player->sprite.velocity.y > 0) // od gore
+			{
+				player->on_ground = true;
+				player->sprite.destination_rectangle.y = obstacle->button.platform.collision.y - player->collision.height - 10;
+			}
+			player->sprite.velocity.y = 0;
+		}
+		if (CheckCollisionRecs(player->collision, obstacle->button.collision))
+		{
+			if (IsKeyPressed(KEY_E))
+				printf("Level Complete");
 		}
 	}
 	if (CheckCollisionRecs(player->collision, crystal->collision))
@@ -580,6 +634,18 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 			0
 		};
 	}
+	else if (type == BUTTON)
+	{
+		return (Sprite)
+		{
+			BUTTON,
+			texture,
+			(Rectangle) { 0, 0, BUTTON_WIDTH, BUTTON_HEIGHT },
+			(Rectangle) { x, y, BUTTON_WIDTH, BUTTON_HEIGHT },
+			(Vector2) {	0, 0 },
+			0
+		};
+	}
 }
 
 Platform InitPlatform1(SpriteType type, Texture2D texture, float x, float y)
@@ -662,6 +728,21 @@ Crystal InitCrystal(Texture2D texture, float x, float y)
 	return crystal;
 }
 
+Button InitButton(Texture2D texture, Texture2D texture_platform, float x, float y)
+{
+	Button button = (Button)
+	{
+		InitPlatform1(PLATFORM_LONG, texture_platform, x, y),
+		InitSprite(BUTTON, texture, x + 31, y - 31),
+		(Rectangle) { 0, 0, 0, 0 }
+	};
+	button.collision.x = button.sprite.destination_rectangle.x + 28;
+	button.collision.y = button.sprite.destination_rectangle.y + 18;
+	button.collision.width = button.sprite.destination_rectangle.width - 56;
+	button.collision.height = button.sprite.destination_rectangle.height - 34;
+	return button;
+}
+
 /* Matematicke operacije sa vektorima (sve vec postoji, za dzabe sam pravio)
 Vector2 mathVector2(char operation, Vector2 vector_a, Vector2 vector_b)
 {
@@ -704,6 +785,7 @@ int main()
 	Texture2D texture_wall = LoadTexture("Wall.png");
 	Texture2D texture_spike = LoadTexture("Spike.png");
 	Texture2D texture_crystal = LoadTexture("DashCrystal.png");
+	Texture2D texture_button = LoadTexture("Button.png");
 
 	// Variables
 	double delta_time = GetFrameTime();
@@ -744,12 +826,15 @@ int main()
 	Spike spike1 = InitSpike(true, texture_spike, texture_platform_short, 150, 300);
 	Spike spike2 = InitSpike(false, texture_spike, texture_platform_long, 230, 300);
 	Crystal crystal = InitCrystal(texture_crystal, 500, 200);
+	Button button = InitButton(texture_button, texture_platform_long, 900, 300);
 	Obstacle obstacle1 = { .type = PLATFORM_LONG, .platform = platform1 };
 	Obstacle obstacle2 = { .type = PLATFORM_SHORT, .platform = platform2 };
 	Obstacle obstacle3 = { .type = WALL, .wall = wall };
 	Obstacle obstacle4 = { .type = SPIKE, .spike = spike1 };
 	Obstacle obstacle5 = { .type = SPIKE, .spike = spike2 };
-	Obstacle obstacles[] = { obstacle1, obstacle2, obstacle3, obstacle4, obstacle5 };
+	Obstacle obstacle6 = { .type = BUTTON, .button = button };
+	Obstacle obstacles[] = { obstacle1, obstacle2, obstacle3, obstacle4, obstacle5, obstacle6 };
+	Crystal crystals[] = { crystal };
 
 
 	// Camera variables
@@ -785,10 +870,10 @@ int main()
 				ApplyGravity(&player.sprite, delta_time);
 			ApplyVelocityX(&player.sprite, delta_time);
 			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionX(&player, &obstacles[i], &crystal);
+				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[0]);
 			ApplyVelocityY(&player.sprite, delta_time);
 			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionY(&player, &obstacles[i], &crystal);
+				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[0]);
 			if (player.collision.y > DEAD_Y_ZONE)
 				player.alive = false;
 		}
@@ -854,6 +939,11 @@ int main()
 					Animation(&obstacles[i].spike.sprite[1], 12, 6, delta_time);
 					obstacles[i].spike.sprite[1].source_rectangle = (Rectangle){ obstacles[i].spike.sprite[1].texture_count, 0, obstacles[i].spike.sprite[1].source_rectangle.width, obstacles[i].spike.sprite[1].source_rectangle.height };
 				}
+			}
+			else if (obstacles[i].type == BUTTON)
+			{
+				Animation(&obstacles[i].button.platform.sprite, 3, 1.5, delta_time);
+				obstacles[i].button.platform.sprite.source_rectangle = (Rectangle){ obstacles[i].button.platform.sprite.texture_count, 0, obstacles[i].button.platform.sprite.source_rectangle.width, obstacles[i].button.platform.sprite.source_rectangle.height };
 			}
 		}
 
@@ -957,10 +1047,22 @@ int main()
 						DrawTexturePro(obstacles[i].spike.sprite[1].texture, obstacles[i].spike.sprite[1].source_rectangle, obstacles[i].spike.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 					}
 				}
+				else if (obstacles[i].type == BUTTON)
+				{
+					DrawTexturePro(obstacles[i].button.platform.sprite.texture, obstacles[i].button.platform.sprite.source_rectangle, obstacles[i].button.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+					DrawTexturePro(obstacles[i].button.sprite.texture, obstacles[i].button.sprite.source_rectangle, obstacles[i].button.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				}
 				//DrawTexturePro(platforms[i].sprite.texture, platforms[i].sprite.source_rectangle, platforms[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 				//DrawRectangleRec(platforms[i].collision, RED);
 			}
-			DrawTexturePro(crystal.sprite.texture, crystal.sprite.source_rectangle, crystal.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			for (int i = 0; i < ARRAYLENGTH(crystals); i++)
+			{
+				if (crystals[i].active)
+					DrawTexturePro(crystals[i].sprite.texture, crystals[i].sprite.source_rectangle, crystals[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			}
+			
+			
+			
 
 			// proba asseta
 			//DrawTexturePro(wall1.platform.sprite.texture, wall1.platform.sprite.source_rectangle, wall1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
@@ -981,6 +1083,9 @@ int main()
 			//DrawCircleV( spike2.collision[1].center, spike2.collision[1].radius, RED);
 			//DrawRectangleRec(crystal.collision, RED);
 			//DrawRectangleRec(player.collision, BLUE);
+			//DrawRectangleRec(button.platform.collision, RED);
+			//DrawRectangleRec(button.collision, GREEN);
+			
 
 			// draw player
 			DrawTexturePro(player.sprite.texture, player.sprite.source_rectangle, player.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
@@ -1011,6 +1116,7 @@ int main()
 	UnloadTexture(texture_wall);
 	UnloadTexture(texture_spike);
 	UnloadTexture(texture_crystal);
+	UnloadTexture(texture_button);
 
 	// destroy the window and cleanup the OpenGL context
 	CloseWindow();
