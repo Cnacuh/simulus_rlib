@@ -12,9 +12,11 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 #include <stdio.h> 
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
 
 // macros
 #define ARRAYLENGTH(array) (sizeof(array) / sizeof((array)[0]))
+#define MAX_LEVELS 1000
 
 // global variables
 const float PLAYER_HEIGHT = 64;
@@ -34,7 +36,8 @@ const float BUTTON_WIDTH = 64;
 const float MAX_DELTA_TIME = 0.05;
 const float DEAD_Y_ZONE = 500;
 const int MAX_JUMPS = 2;
-const int LEVEL = 10;
+const float GAP_BIG = 160;
+const float GAP_SMALL = 96;
 
 typedef enum SpriteType
 {
@@ -366,7 +369,8 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
-	UpdateCrystalCollision(crystal);
+	if (crystal->active)
+		UpdateCrystalCollision(crystal);
 	if (obstacle->type == PLATFORM_LONG || obstacle->type == PLATFORM_SHORT)
 	{
 		if (CheckCollisionRecs(player->collision, obstacle->platform.collision))
@@ -424,21 +428,23 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal)
 				printf("Level Complete");
 		}
 	}
-	if (CheckCollisionRecs(player->collision, crystal->collision))
+	if (CheckCollisionRecs(player->collision, crystal->collision) && crystal->active)
 	{
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
 	}
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
-	UpdateCrystalCollision(crystal);
+	if (crystal->active)
+		UpdateCrystalCollision(crystal);
 }
 
 void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
-	UpdateCrystalCollision(crystal);
+	if (crystal->active)
+		UpdateCrystalCollision(crystal);
 	if (obstacle->type == PLATFORM_LONG || obstacle->type == PLATFORM_SHORT)
 	{
 		if (CheckCollisionRecs(player->collision, obstacle->platform.collision))
@@ -535,14 +541,15 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal)
 				printf("Level Complete");
 		}
 	}
-	if (CheckCollisionRecs(player->collision, crystal->collision))
+	if (CheckCollisionRecs(player->collision, crystal->collision) && crystal->active)
 	{
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
 	}
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
-	UpdateCrystalCollision(crystal);
+	if (crystal->active)
+		UpdateCrystalCollision(crystal);
 }
 
 void Animation(Sprite* sprite, float animation_count, float fps, float delta_time)
@@ -788,6 +795,7 @@ int main()
 	Texture2D texture_button = LoadTexture("Button.png");
 
 	// Variables
+	SetRandomSeed(time(NULL));
 	double delta_time = GetFrameTime();
 	//double player_animation_timer = GetTime();
 	//double platform_animation_timer = GetTime();
@@ -795,6 +803,9 @@ int main()
 	int fps = GetFPS();
 	char fps_text[10];
 	sprintf(fps_text, "%d", fps);
+	int level = 20;
+	int random_level = GetRandomValue(1, 5);
+	int random_crystal = GetRandomValue(1, 10);
 
 	// Player variables
 	int player_x = 400;
@@ -817,24 +828,181 @@ int main()
 	char dashes_left[10];
 
 	// Platform/Level variables
+	/*
 	Platform platform1 = InitPlatform1(PLATFORM_LONG, texture_platform_long, 400, 300);
 	Platform platform2 = InitPlatform1(PLATFORM_SHORT, texture_platform_short, 600, 300);
 	//Platform platform3 = InitPlatform1(WALL, texture_wall, 332, 234);
 	//Platform platform4 = InitPlatform1(WALL, texture_wall, 700, 234);
 	//Platform platforms[] = {platform, platform2, platform3, platform4};
-	Wall wall = InitWall(texture_wall, texture_platform_long, 700, 300);
+	Wall wall1 = InitWall(texture_wall, texture_platform_long, 700, 300);
 	Spike spike1 = InitSpike(true, texture_spike, texture_platform_short, 150, 300);
 	Spike spike2 = InitSpike(false, texture_spike, texture_platform_long, 230, 300);
-	Crystal crystal = InitCrystal(texture_crystal, 500, 200);
-	Button button = InitButton(texture_button, texture_platform_long, 900, 300);
+	Crystal crystal1 = InitCrystal(texture_crystal, 500, 200);
+	Button button1 = InitButton(texture_button, texture_platform_long, 900, 300);
 	Obstacle obstacle1 = { .type = PLATFORM_LONG, .platform = platform1 };
 	Obstacle obstacle2 = { .type = PLATFORM_SHORT, .platform = platform2 };
-	Obstacle obstacle3 = { .type = WALL, .wall = wall };
+	Obstacle obstacle3 = { .type = WALL, .wall = wall1 };
 	Obstacle obstacle4 = { .type = SPIKE, .spike = spike1 };
 	Obstacle obstacle5 = { .type = SPIKE, .spike = spike2 };
-	Obstacle obstacle6 = { .type = BUTTON, .button = button };
-	Obstacle obstacles[] = { obstacle1, obstacle2, obstacle3, obstacle4, obstacle5, obstacle6 };
-	Crystal crystals[] = { crystal };
+	Obstacle obstacle6 = { .type = BUTTON, .button = button1 };
+	*/
+	Obstacle obstacle = { 0 };
+	Platform platform_long = { 0 };
+	Platform platform_short = { 0 };
+	Wall wall = { 0 };
+	Spike spike = { 0 };
+	Button button = { 0 };
+	Crystal crystal = { 0 };
+	Obstacle obstacles[MAX_LEVELS] = { 0 };
+	Crystal crystals[MAX_LEVELS] = { 0 };
+	// Level generation
+	for (int i = 0; i < level; i++)
+	{
+		if (i == 0)
+		{
+			platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, 400, 300);
+			obstacle = (Obstacle){ .type = PLATFORM_LONG, .platform = platform_long };
+			obstacles[i] = obstacle;
+		}
+		else if (i == level - 1)
+		{
+			if (obstacles[i - 1].type == PLATFORM_LONG)
+				button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+			else if (obstacles[i - 1].type == PLATFORM_SHORT)
+				button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+			else if (obstacles[i - 1].type == WALL)
+				button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+			else if (obstacles[i - 1].type == SPIKE)
+			{
+				if (obstacles[i - 1].spike.single)
+					button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+				else
+					button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+			}
+			obstacle = (Obstacle){ .type = BUTTON, .button = button };
+			obstacles[i] = obstacle;
+		}
+		else
+		{
+			random_level = GetRandomValue(1, 5);
+			random_crystal = GetRandomValue(1, 100);
+			if (random_level == 1)
+			{
+				if (obstacles[i - 1].type == PLATFORM_LONG)
+					platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles [i - 1].type == PLATFORM_SHORT)
+					platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == WALL)
+					platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == SPIKE)
+				{
+					if (obstacles[i - 1].spike.single)
+						platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+					else
+						platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+				}
+				obstacle = (Obstacle){ .type = PLATFORM_LONG, .platform = platform_long };
+				obstacles[i] = obstacle;
+				if (random_crystal == 1)
+				{
+					crystal = InitCrystal(texture_crystal, obstacles[i].platform.sprite.destination_rectangle.x + 32, obstacles[i].platform.sprite.destination_rectangle.y - 32);
+					crystals[i] = crystal;
+				}
+			}
+			else if (random_level == 2)
+			{
+				if (obstacles[i - 1].type == PLATFORM_LONG)
+					platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == PLATFORM_SHORT)
+					platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == WALL)
+					platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == SPIKE)
+				{
+					if (obstacles[i - 1].spike.single)
+						platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+					else
+						platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+				}
+				obstacle = (Obstacle){ .type = PLATFORM_SHORT, .platform = platform_short };
+				obstacles[i] = obstacle;
+				if (random_crystal == 1)
+				{
+					crystal = InitCrystal(texture_crystal, obstacles[i].platform.sprite.destination_rectangle.x, obstacles[i].platform.sprite.destination_rectangle.y - 32);
+					crystals[i] = crystal;
+				}
+			}
+			else if (random_level == 3)
+			{
+				if (obstacles[i - 1].type == PLATFORM_LONG)
+					wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == PLATFORM_SHORT)
+					wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == WALL)
+					wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == SPIKE)
+				{
+					if (obstacles[i - 1].spike.single)
+						wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+					else
+						wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+				}
+				obstacle = (Obstacle){ .type = WALL, .wall = wall };
+				obstacles[i] = obstacle;
+				if (random_crystal >= 1 && random_crystal <= 10)
+				{
+					crystal = InitCrystal(texture_crystal, obstacles[i].wall.sprite.destination_rectangle.x, obstacles[i].wall.sprite.destination_rectangle.y - 192);
+					crystals[i] = crystal;
+				}
+			}
+			else if (random_level == 4)
+			{
+				if (obstacles[i - 1].type == PLATFORM_LONG)
+					spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == PLATFORM_SHORT)
+					spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == WALL)
+					spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == SPIKE)
+				{
+					if (obstacles[i - 1].spike.single)
+						spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+					else
+						spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+				}
+				obstacle = (Obstacle){ .type = SPIKE, .spike = spike };
+				obstacles[i] = obstacle;
+				if (random_crystal >= 1 && random_crystal <= 10)
+				{
+					crystal = InitCrystal(texture_crystal, obstacles[i].spike.platform.sprite.destination_rectangle.x, obstacles[i].spike.platform.sprite.destination_rectangle.y - 64);
+					crystals[i] = crystal;
+				}
+			}
+			else if (random_level == 5)
+			{
+				if (obstacles[i - 1].type == PLATFORM_LONG)
+					spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == PLATFORM_SHORT)
+					spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == WALL)
+					spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+				else if (obstacles[i - 1].type == SPIKE)
+				{
+					if (obstacles[i - 1].spike.single)
+						spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+					else
+						spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+				}
+				obstacle = (Obstacle){ .type = SPIKE, .spike = spike };
+				obstacles[i] = obstacle;
+				if (random_crystal >= 1 && random_crystal <= 10)
+				{
+					crystal = InitCrystal(texture_crystal, obstacles[i].spike.platform.sprite.destination_rectangle.x + 32, obstacles[i].spike.platform.sprite.destination_rectangle.y - 32);
+					crystals[i] = crystal;
+				}
+			}
+		}
+	}
 
 
 	// Camera variables
@@ -870,10 +1038,10 @@ int main()
 				ApplyGravity(&player.sprite, delta_time);
 			ApplyVelocityX(&player.sprite, delta_time);
 			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[0]);
+				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i]);
 			ApplyVelocityY(&player.sprite, delta_time);
 			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[0]);
+				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i]);
 			if (player.collision.y > DEAD_Y_ZONE)
 				player.alive = false;
 		}
