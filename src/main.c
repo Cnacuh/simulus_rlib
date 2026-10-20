@@ -33,6 +33,8 @@ const float CRYSTAL_HEIGHT = 64;
 const float CRYSTAL_WIDTH = 64;
 const float BUTTON_HEIGHT = 64;
 const float BUTTON_WIDTH = 64;
+const float LASER_HEIGHT = 64;
+const float LASER_WIDTH = 64;
 const float MAX_DELTA_TIME = 0.05;
 const float DEAD_Y_ZONE = 500;
 const int MAX_JUMPS = 2;
@@ -47,7 +49,8 @@ typedef enum SpriteType
 	WALL,
 	SPIKE,
 	CRYSTAL,
-	BUTTON
+	BUTTON,
+	LASER
 }SpriteType;
 
 typedef struct Sprite
@@ -128,6 +131,13 @@ typedef struct Obstacle
 		Button button;
 	};
 }Obstacle;
+
+typedef struct Laser
+{
+	bool active;
+	Sprite sprite;
+	Rectangle collision;
+}Laser;
 
 void PlayerMovement(Player* player, double delta_time)
 {
@@ -329,6 +339,14 @@ void DeactivateCrystal(Crystal* crystal)
 	crystal->sprite = (Sprite){ 0 };
 }
 
+void UpdateLaserCollision(Laser* laser)
+{
+	laser->collision.x = laser->sprite.destination_rectangle.x + 52;
+	laser->collision.y = laser->sprite.destination_rectangle.y;
+	laser->collision.width = laser->sprite.destination_rectangle.width - 104;
+	laser->collision.height = laser->sprite.destination_rectangle.height;
+}
+
 /*
 void CheckPlayerCollisionX(Player* player, Platform* platform)
 {
@@ -365,12 +383,14 @@ void CheckPlayerCollisionY(Player* player, Platform* platform)
 	UpdatePlatformCollision(platform);
 }
 */
-void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal)
+void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
 	if (crystal->active)
 		UpdateCrystalCollision(crystal);
+	if (laser->active)
+		UpdateLaserCollision(laser);
 	if (obstacle->type == PLATFORM_LONG || obstacle->type == PLATFORM_SHORT)
 	{
 		if (CheckCollisionRecs(player->collision, obstacle->platform.collision))
@@ -433,18 +453,28 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal)
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
 	}
+	if (CheckCollisionRecs(player->collision, laser->collision) && laser->active)
+	{
+		player->alive = false;
+		player->sprite.destination_rectangle.y += 12;
+		return;
+	}
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
 	if (crystal->active)
 		UpdateCrystalCollision(crystal);
+	if (laser->active)
+		UpdateLaserCollision(laser);
 }
 
-void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal)
+void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
 	if (crystal->active)
 		UpdateCrystalCollision(crystal);
+	if (laser->active)
+		UpdateLaserCollision(laser);
 	if (obstacle->type == PLATFORM_LONG || obstacle->type == PLATFORM_SHORT)
 	{
 		if (CheckCollisionRecs(player->collision, obstacle->platform.collision))
@@ -546,10 +576,18 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal)
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
 	}
+	if (CheckCollisionRecs(player->collision, laser->collision) && laser->active) 
+	{
+		player->alive = false;
+		player->sprite.destination_rectangle.y += 12;
+		return;
+	}
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
 	if (crystal->active)
 		UpdateCrystalCollision(crystal);
+	if (laser->active)
+		UpdateLaserCollision(laser);
 }
 
 void Animation(Sprite* sprite, float animation_count, float fps, float delta_time)
@@ -653,6 +691,18 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 			0
 		};
 	}
+	else if (type == LASER)
+	{
+		return (Sprite)
+		{
+			LASER,
+			texture,
+			(Rectangle) { 0, 0, LASER_WIDTH, LASER_HEIGHT },
+			(Rectangle) { x, y, LASER_WIDTH * 2, LASER_HEIGHT * 100 },
+			(Vector2) { 200, 0 },
+			0
+		};
+	}
 }
 
 Platform InitPlatform1(SpriteType type, Texture2D texture, float x, float y)
@@ -750,6 +800,21 @@ Button InitButton(Texture2D texture, Texture2D texture_platform, float x, float 
 	return button;
 }
 
+Laser InitLaser(Texture2D texture, float x, float y)
+{
+	Laser laser = (Laser)
+	{
+		true,
+		InitSprite(LASER, texture, x, y),
+		(Rectangle) { 0, 0, 0, 0 }
+	};
+	laser.collision.x = laser.sprite.destination_rectangle.x + 52;
+	laser.collision.y = laser.sprite.destination_rectangle.y;
+	laser.collision.width = laser.sprite.destination_rectangle.width - 104;
+	laser.collision.height = laser.sprite.destination_rectangle.height;
+	return laser;
+}
+
 /* Matematicke operacije sa vektorima (sve vec postoji, za dzabe sam pravio)
 Vector2 mathVector2(char operation, Vector2 vector_a, Vector2 vector_b)
 {
@@ -793,6 +858,7 @@ int main()
 	Texture2D texture_spike = LoadTexture("Spike.png");
 	Texture2D texture_crystal = LoadTexture("DashCrystal.png");
 	Texture2D texture_button = LoadTexture("Button.png");
+	Texture2D texture_laser = LoadTexture("Laser.png");
 
 	// Variables
 	SetRandomSeed(time(NULL));
@@ -846,6 +912,7 @@ int main()
 	Obstacle obstacle5 = { .type = SPIKE, .spike = spike2 };
 	Obstacle obstacle6 = { .type = BUTTON, .button = button1 };
 	*/
+	Laser laser = InitLaser(texture_laser, 100, -200);
 	Obstacle obstacle = { 0 };
 	Platform platform_long = { 0 };
 	Platform platform_short = { 0 };
@@ -1037,11 +1104,13 @@ int main()
 			if (!player.dashing)
 				ApplyGravity(&player.sprite, delta_time);
 			ApplyVelocityX(&player.sprite, delta_time);
-			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i]);
+			if (laser.active)
+				ApplyVelocityX(&laser.sprite, delta_time);
+			for (int i = 0; i < level && player.alive; i++)
+				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i], &laser);
 			ApplyVelocityY(&player.sprite, delta_time);
-			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
-				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i]);
+			for (int i = 0; i < level && player.alive; i++)
+				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i], &laser);
 			if (player.collision.y > DEAD_Y_ZONE)
 				player.alive = false;
 		}
@@ -1077,7 +1146,7 @@ int main()
 
 
 		// platform animations
-		for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
+		for (int i = 0; i < level; i++)
 		{
 			if (obstacles[i].type == PLATFORM_LONG || obstacles[i].type == PLATFORM_SHORT)
 			{
@@ -1193,7 +1262,7 @@ int main()
 		BeginMode2D(camera);
 		
 			// draw level (PROBA TRENUTNO)
-			for (int i = 0; i < ARRAYLENGTH(obstacles); i++)
+			for (int i = 0; i < level; i++)
 			{
 				if (obstacles[i].type == PLATFORM_LONG || obstacles[i].type == PLATFORM_SHORT)
 					DrawTexturePro(obstacles[i].platform.sprite.texture, obstacles[i].platform.sprite.source_rectangle, obstacles[i].platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
@@ -1223,13 +1292,13 @@ int main()
 				//DrawTexturePro(platforms[i].sprite.texture, platforms[i].sprite.source_rectangle, platforms[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 				//DrawRectangleRec(platforms[i].collision, RED);
 			}
-			for (int i = 0; i < ARRAYLENGTH(crystals); i++)
+			for (int i = 0; i < level; i++)
 			{
 				if (crystals[i].active)
 					DrawTexturePro(crystals[i].sprite.texture, crystals[i].sprite.source_rectangle, crystals[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			}
 			
-			
+
 			
 
 			// proba asseta
@@ -1241,6 +1310,7 @@ int main()
 			//DrawTexturePro(spike2.sprite[0].texture, spike2.sprite[0].source_rectangle, spike2.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(spike2.sprite[1].texture, spike2.sprite[1].source_rectangle, spike2.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(crystal.sprite.texture, crystal.sprite.source_rectangle, crystal.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			DrawTexturePro(laser.sprite.texture, laser.sprite.source_rectangle, laser.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			
 			//DrawRectangleRec(wall1.platform.collision, RED);
 			//DrawRectangleRec(wall1.collision, RED);
@@ -1253,6 +1323,7 @@ int main()
 			//DrawRectangleRec(player.collision, BLUE);
 			//DrawRectangleRec(button.platform.collision, RED);
 			//DrawRectangleRec(button.collision, GREEN);
+			//DrawRectangleRec(laser.collision, RED);
 			
 
 			// draw player
@@ -1285,6 +1356,7 @@ int main()
 	UnloadTexture(texture_spike);
 	UnloadTexture(texture_crystal);
 	UnloadTexture(texture_button);
+	UnloadTexture(texture_laser);
 
 	// destroy the window and cleanup the OpenGL context
 	CloseWindow();
