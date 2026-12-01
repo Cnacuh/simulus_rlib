@@ -347,6 +347,18 @@ void UpdateLaserCollision(Laser* laser)
 	laser->collision.height = laser->sprite.destination_rectangle.height;
 }
 
+void DeactivateLaser(Laser* laser)
+{
+	laser->active = false;
+	laser->sprite.velocity.x = 0;
+}
+
+void ActivateLaser(Laser* laser)
+{
+	laser->active = true;
+	laser->sprite.velocity.x = 200;
+}
+
 /*
 void CheckPlayerCollisionX(Player* player, Platform* platform)
 {
@@ -383,7 +395,7 @@ void CheckPlayerCollisionY(Player* player, Platform* platform)
 	UpdatePlatformCollision(platform);
 }
 */
-void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser)
+void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser, bool* level_active)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
@@ -445,7 +457,13 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal,
 		if (CheckCollisionRecs(player->collision, obstacle->button.collision))
 		{
 			if (IsKeyPressed(KEY_E))
-				printf("Level Complete");
+			{
+				*level_active = false;
+				//printf("level_complete");
+				if (laser->active)
+					DeactivateLaser(laser);
+			}
+				
 		}
 	}
 	if (CheckCollisionRecs(player->collision, crystal->collision) && crystal->active)
@@ -453,8 +471,9 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal,
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
 	}
-	if (CheckCollisionRecs(player->collision, laser->collision) && laser->active)
+	if (CheckCollisionRecs(player->collision, laser->collision))
 	{
+		DeactivateLaser(laser);
 		player->alive = false;
 		player->sprite.destination_rectangle.y += 12;
 		return;
@@ -467,7 +486,7 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal,
 		UpdateLaserCollision(laser);
 }
 
-void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser)
+void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser, bool* level_active)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
@@ -568,7 +587,12 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal,
 		if (CheckCollisionRecs(player->collision, obstacle->button.collision))
 		{
 			if (IsKeyPressed(KEY_E))
-				printf("Level Complete");
+			{
+				*level_active = false;
+				//printf("level_complete");
+				if (laser->active)
+					DeactivateLaser(laser);
+			}
 		}
 	}
 	if (CheckCollisionRecs(player->collision, crystal->collision) && crystal->active)
@@ -576,8 +600,9 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal,
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
 	}
-	if (CheckCollisionRecs(player->collision, laser->collision) && laser->active) 
+	if (CheckCollisionRecs(player->collision, laser->collision)) 
 	{
+		DeactivateLaser(laser);
 		player->alive = false;
 		player->sprite.destination_rectangle.y += 12;
 		return;
@@ -699,7 +724,7 @@ Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 			texture,
 			(Rectangle) { 0, 0, LASER_WIDTH, LASER_HEIGHT },
 			(Rectangle) { x, y, LASER_WIDTH * 2, LASER_HEIGHT * 100 },
-			(Vector2) { 200, 0 },
+			(Vector2) { 0, 0 },
 			0
 		};
 	}
@@ -804,7 +829,7 @@ Laser InitLaser(Texture2D texture, float x, float y)
 {
 	Laser laser = (Laser)
 	{
-		true,
+		false,
 		InitSprite(LASER, texture, x, y),
 		(Rectangle) { 0, 0, 0, 0 }
 	};
@@ -872,6 +897,7 @@ int main()
 	int level = 20;
 	int random_level = GetRandomValue(1, 5);
 	int random_crystal = GetRandomValue(1, 10);
+	double laser_timer = 10;
 
 	// Player variables
 	int player_x = 400;
@@ -913,6 +939,7 @@ int main()
 	Obstacle obstacle6 = { .type = BUTTON, .button = button1 };
 	*/
 	Laser laser = InitLaser(texture_laser, 100, -200);
+	//ActivateLaser(&laser);
 	Obstacle obstacle = { 0 };
 	Platform platform_long = { 0 };
 	Platform platform_short = { 0 };
@@ -922,7 +949,9 @@ int main()
 	Crystal crystal = { 0 };
 	Obstacle obstacles[MAX_LEVELS] = { 0 };
 	Crystal crystals[MAX_LEVELS] = { 0 };
+	bool level_active;
 	// Level generation
+	level_active = true;
 	for (int i = 0; i < level; i++)
 	{
 		if (i == 0)
@@ -1104,15 +1133,21 @@ int main()
 			if (!player.dashing)
 				ApplyGravity(&player.sprite, delta_time);
 			ApplyVelocityX(&player.sprite, delta_time);
-			if (laser.active)
-				ApplyVelocityX(&laser.sprite, delta_time);
 			for (int i = 0; i < level && player.alive; i++)
-				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i], &laser);
+				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i], &laser, &level_active);
 			ApplyVelocityY(&player.sprite, delta_time);
 			for (int i = 0; i < level && player.alive; i++)
-				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i], &laser);
+				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i], &laser, &level_active);
 			if (player.collision.y > DEAD_Y_ZONE)
 				player.alive = false;
+		}
+		// Level behaviour
+		if (level_active)
+		{
+			if (laser.active)
+				ApplyVelocityX(&laser.sprite, delta_time);
+			if (time_elapsed > laser_timer && !laser.active)
+				ActivateLaser(&laser);
 		}
 
 		//CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
