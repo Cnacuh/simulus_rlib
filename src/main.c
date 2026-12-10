@@ -17,6 +17,7 @@ by Jeffery Myers is marked with CC0 1.0. To view a copy of this license, visit h
 // macros
 #define ARRAYLENGTH(array) (sizeof(array) / sizeof((array)[0]))
 #define MAX_LEVELS 1000
+#define MAX_TEXT 1000
 
 // global variables
 const float PLAYER_HEIGHT = 64;
@@ -139,7 +140,13 @@ typedef struct Laser
 	Rectangle collision;
 }Laser;
 
-void PlayerMovement(Player* player, double delta_time)
+typedef struct MenuButton
+{
+	Rectangle rec;
+	const char* text;
+}MenuButton;
+
+void PlayerMovement(Player* player, double delta_time, Sound audio_jump, Sound audio_dash, Sound audio_run)
 {
 	//player->moving = false;
 	//player->sprite.velocity.x = 0;
@@ -172,6 +179,8 @@ void PlayerMovement(Player* player, double delta_time)
 			player->sprite.velocity.x = speed;
 		player->facing_right = true;
 		player->moving = true;
+		if (!IsSoundPlaying(audio_run))
+			PlaySound(audio_run);
 	}
 	if (IsKeyDown(KEY_A))
 	{
@@ -179,14 +188,24 @@ void PlayerMovement(Player* player, double delta_time)
 			player->sprite.velocity.x = -speed;
 		player->facing_right = false;
 		player->moving = true;
+		
 	}
 	if (player->on_ground)
+	{
 		player->jumps = MAX_JUMPS;
+		if (player->moving)
+		{
+			if (!IsSoundPlaying(audio_run))
+				PlaySound(audio_run);
+		}
+	}
+		
 	if (IsKeyPressed(KEY_SPACE) && player->jumps > 0)
 	{
 		player->jumps--;
 		player->sprite.velocity.y = -jump_speed;
-		player->on_ground = false;	
+		player->on_ground = false;
+		PlaySound(audio_jump);
 	}
 	if (IsKeyPressed(KEY_LEFT_SHIFT) && player->dashes > 0)
 	{
@@ -196,6 +215,7 @@ void PlayerMovement(Player* player, double delta_time)
 			player->sprite.velocity.x = dash_speed;
 		else
 			player->sprite.velocity.x = -dash_speed;
+		PlaySound(audio_dash);
 	}
 	float old_height = player->sprite.destination_rectangle.height;
 	if (IsKeyDown(KEY_LEFT_CONTROL))
@@ -629,6 +649,20 @@ void Animation(Sprite* sprite, float animation_count, float fps, float delta_tim
 	}
 }
 
+bool MenuButtonHovered(MenuButton button)
+{
+	if (CheckCollisionPointRec(GetMousePosition(), button.rec))
+		return true;
+	return false;
+}
+
+bool MenuButtonClicked(MenuButton button)
+{
+	if (MenuButtonHovered(button) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+		return true;
+	return false;
+}
+
 Sprite InitSprite(SpriteType type, Texture2D texture, float x, float y)
 {
 	if (type == PLAYER)
@@ -840,6 +874,16 @@ Laser InitLaser(Texture2D texture, float x, float y)
 	return laser;
 }
 
+MenuButton InitMenuButton(Rectangle rec, const char* text)
+{
+	MenuButton menu_button = (MenuButton)
+	{
+		rec,
+		text
+	};
+	return menu_button;
+}
+
 /* Matematicke operacije sa vektorima (sve vec postoji, za dzabe sam pravio)
 Vector2 mathVector2(char operation, Vector2 vector_a, Vector2 vector_b)
 {
@@ -864,6 +908,7 @@ int main()
 	const int screenwidth = 1600;
 	const int screenheight = 900;
 	InitWindow(screenwidth, screenheight, "SIMULUS");
+	InitAudioDevice();
 
 	// Utility function from resource_dir.h to find the resources folder and set it as the current working directory so we can load from it
 	SearchAndSetResourceDir("resources");
@@ -885,6 +930,14 @@ int main()
 	Texture2D texture_button = LoadTexture("Button.png");
 	Texture2D texture_laser = LoadTexture("Laser.png");
 
+	// Audio
+	Music audio_ingame_music = LoadMusicStream("ingame_music.wav");
+	Sound audio_jump = LoadSound("Jump.wav");
+	Sound audio_dash = LoadSound("Dash.wav");
+	Sound audio_run = LoadSound("Run.wav");
+	Sound audio_crouch = LoadSound("Shrink.wav");
+	Sound audio_dash_crystal = LoadSound("DashCrystal.wav");
+
 	// Variables
 	SetRandomSeed(time(NULL));
 	double delta_time = GetFrameTime();
@@ -898,6 +951,7 @@ int main()
 	int random_level = GetRandomValue(1, 5);
 	int random_crystal = GetRandomValue(1, 10);
 	double laser_timer = 10;
+	bool level_active = false;
 
 	// Player variables
 	int player_x = 400;
@@ -918,6 +972,10 @@ int main()
 		5
 	};
 	char dashes_left[10];
+
+	// UI variables
+	MenuButton main_start = InitMenuButton((Rectangle) { 600, 300, 400, 100 }, "START");
+	MenuButton main_quit = InitMenuButton((Rectangle) { 600, 500, 400, 100 }, "QUIT");
 
 	// Platform/Level variables
 	/*
@@ -949,7 +1007,6 @@ int main()
 	Crystal crystal = { 0 };
 	Obstacle obstacles[MAX_LEVELS] = { 0 };
 	Crystal crystals[MAX_LEVELS] = { 0 };
-	bool level_active;
 	// Level generation
 	level_active = true;
 	for (int i = 0; i < level; i++)
@@ -1125,29 +1182,49 @@ int main()
 		if (delta_time > MAX_DELTA_TIME)
 			delta_time = MAX_DELTA_TIME;
 
-		// Player movement (PROBAVAM DOSTA COLLISIONA ZA SAD DOK SE NE ZAVRSI MOVEMENT)
-		if (player.alive)
-		{
-			sprintf(dashes_left, "Dashes:%d", player.dashes);
-			PlayerMovement(&player, delta_time);
-			if (!player.dashing)
-				ApplyGravity(&player.sprite, delta_time);
-			ApplyVelocityX(&player.sprite, delta_time);
-			for (int i = 0; i < level && player.alive; i++)
-				CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i], &laser, &level_active);
-			ApplyVelocityY(&player.sprite, delta_time);
-			for (int i = 0; i < level && player.alive; i++)
-				CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i], &laser, &level_active);
-			if (player.collision.y > DEAD_Y_ZONE)
-				player.alive = false;
-		}
+		// Audio
+		UpdateMusicStream(audio_ingame_music);
+
+		
 		// Level behaviour
 		if (level_active)
 		{
+			if (!IsMusicStreamPlaying(audio_ingame_music))
+				PlayMusicStream(audio_ingame_music);
 			if (laser.active)
 				ApplyVelocityX(&laser.sprite, delta_time);
 			if (time_elapsed > laser_timer && !laser.active)
 				ActivateLaser(&laser);
+			// Player movement
+			if (player.alive)
+			{
+				sprintf(dashes_left, "Dashes:%d", player.dashes);
+				PlayerMovement(&player, delta_time, audio_jump, audio_dash, audio_run);
+				if (!player.dashing)
+					ApplyGravity(&player.sprite, delta_time);
+				ApplyVelocityX(&player.sprite, delta_time);
+				for (int i = 0; i < level && player.alive; i++)
+					CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i], &laser, &level_active);
+				ApplyVelocityY(&player.sprite, delta_time);
+				for (int i = 0; i < level && player.alive; i++)
+					CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i], &laser, &level_active);
+				if (player.collision.y > DEAD_Y_ZONE)
+					player.alive = false;
+			}
+			else
+			{
+				level_active = false;
+			}
+		}
+		else
+		{
+			if (IsMusicStreamPlaying(audio_ingame_music))
+				StopMusicStream(audio_ingame_music);
+			// Main Menu
+			if (MenuButtonClicked(main_start))
+				level_active = true;
+			if (MenuButtonClicked(main_quit))
+				CloseWindow();
 		}
 
 		//CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
@@ -1293,9 +1370,11 @@ int main()
 		// Background
 		DrawTextureEx(texture_background, (Vector2) {0, 0}, 0, 2.5, WHITE);
 
-		// Camera
-		BeginMode2D(camera);
-		
+		if (level_active)
+		{
+			// Camera
+			BeginMode2D(camera);
+
 			// draw level (PROBA TRENUTNO)
 			for (int i = 0; i < level; i++)
 			{
@@ -1332,21 +1411,22 @@ int main()
 				if (crystals[i].active)
 					DrawTexturePro(crystals[i].sprite.texture, crystals[i].sprite.source_rectangle, crystals[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			}
-			
+			DrawTexturePro(laser.sprite.texture, laser.sprite.source_rectangle, laser.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			// draw player
+			DrawTexturePro(player.sprite.texture, player.sprite.source_rectangle, player.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
 
-			
 
 			// proba asseta
 			//DrawTexturePro(wall1.platform.sprite.texture, wall1.platform.sprite.source_rectangle, wall1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-		    //DrawTexturePro(wall1.sprite.texture, wall1.sprite.source_rectangle, wall1.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			//DrawTexturePro(wall1.sprite.texture, wall1.sprite.source_rectangle, wall1.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(spike1.platform.sprite.texture, spike1.platform.sprite.source_rectangle, spike1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(spike1.sprite[0].texture, spike1.sprite[0].source_rectangle, spike1.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(spike2.platform.sprite.texture, spike2.platform.sprite.source_rectangle, spike2.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(spike2.sprite[0].texture, spike2.sprite[0].source_rectangle, spike2.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(spike2.sprite[1].texture, spike2.sprite[1].source_rectangle, spike2.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			//DrawTexturePro(crystal.sprite.texture, crystal.sprite.source_rectangle, crystal.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			DrawTexturePro(laser.sprite.texture, laser.sprite.source_rectangle, laser.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			
+
+
 			//DrawRectangleRec(wall1.platform.collision, RED);
 			//DrawRectangleRec(wall1.collision, RED);
 			//DrawRectangleRec(spike1.platform.collision, RED);
@@ -1359,21 +1439,26 @@ int main()
 			//DrawRectangleRec(button.platform.collision, RED);
 			//DrawRectangleRec(button.collision, GREEN);
 			//DrawRectangleRec(laser.collision, RED);
-			
 
-			// draw player
-			DrawTexturePro(player.sprite.texture, player.sprite.source_rectangle, player.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
+			EndMode2D();
 
-		EndMode2D();
-
-		// UI
-		DrawText(fps_text, 5, 0, 50, RED); // fps
-		if(player.dashes > 0) 
-		{ 
-			DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, YELLOW);
+			// UI
+			DrawText(fps_text, 5, 0, 50, RED); // fps
+			if (player.dashes > 0)
+			{
+				DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, YELLOW);
+			}
+			else
+				DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, RED);
 		}
 		else
-			DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, RED);
+		{
+			// Main Menu
+			DrawRectangleRounded(main_start.rec, 0.5, 1, BLACK);
+			DrawText(main_start.text, main_start.rec.x + (main_start.rec.width - MeasureText(main_start.text, 50)) / 2, main_start.rec.y + (main_start.rec.height - 50) / 2, 50, YELLOW);
+			DrawRectangleRounded(main_quit.rec, 0.5, 1, BLACK);
+			DrawText(main_quit.text, main_quit.rec.x + (main_quit.rec.width - MeasureText(main_quit.text, 50)) / 2, main_quit.rec.y + (main_quit.rec.height - 50) / 2, 50, BLUE);
+		}
 		
 		// end the frame and get ready for the next one  (display frame, poll input, etc...)
 		EndDrawing();
@@ -1393,7 +1478,16 @@ int main()
 	UnloadTexture(texture_button);
 	UnloadTexture(texture_laser);
 
+	// unload audio
+	UnloadMusicStream(audio_ingame_music);
+	UnloadSound(audio_jump);
+	UnloadSound(audio_dash);
+	UnloadSound(audio_run);
+	UnloadSound(audio_crouch);
+	UnloadSound(audio_dash_crystal);
+
 	// destroy the window and cleanup the OpenGL context
+	CloseAudioDevice();
 	CloseWindow();
 	return 0;
 }
