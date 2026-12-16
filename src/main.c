@@ -54,6 +54,15 @@ typedef enum SpriteType
 	LASER
 }SpriteType;
 
+typedef enum GameState
+{
+	MAIN_MENU,
+	PAUSE_MENU,
+	GAMEOVER_MENU,
+	GAME_ACTIVE,
+	GAME_WAITING
+}GameState;
+
 typedef struct Sprite
 {
 	SpriteType type;
@@ -217,6 +226,7 @@ void PlayerMovement(Player* player, double delta_time, Sound audio_jump, Sound a
 			player->sprite.velocity.x = -dash_speed;
 		PlaySound(audio_dash);
 	}
+	/* crouch
 	float old_height = player->sprite.destination_rectangle.height;
 	if (IsKeyDown(KEY_LEFT_CONTROL))
 		player->sprite.destination_rectangle.height = PLAYER_HEIGHT / 2;
@@ -224,6 +234,7 @@ void PlayerMovement(Player* player, double delta_time, Sound audio_jump, Sound a
 		player->sprite.destination_rectangle.height = PLAYER_HEIGHT;
 	float height_diff = old_height - player->sprite.destination_rectangle.height;
 	player->sprite.destination_rectangle.y += height_diff;
+	*/
 }
 
 void ApplyGravity(Sprite* sprite, double delta_time)
@@ -415,7 +426,7 @@ void CheckPlayerCollisionY(Player* player, Platform* platform)
 	UpdatePlatformCollision(platform);
 }
 */
-void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser, bool* level_active)
+void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser, GameState* game_state, Sound audio_dashcrystal, Sound audio_button, Sound audio_gameover_laser)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
@@ -478,7 +489,9 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal,
 		{
 			if (IsKeyPressed(KEY_E))
 			{
-				*level_active = false;
+				*game_state = GAME_WAITING;
+				if (!IsSoundPlaying(audio_button))
+					PlaySound(audio_button);
 				//printf("level_complete");
 				if (laser->active)
 					DeactivateLaser(laser);
@@ -490,10 +503,14 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal,
 	{
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
+		if (!IsSoundPlaying(audio_dashcrystal))
+			PlaySound(audio_dashcrystal);
 	}
 	if (CheckCollisionRecs(player->collision, laser->collision))
 	{
 		DeactivateLaser(laser);
+		PlaySound(audio_gameover_laser);
+		*game_state = GAMEOVER_MENU;
 		player->alive = false;
 		player->sprite.destination_rectangle.y += 12;
 		return;
@@ -506,7 +523,7 @@ void CheckPlayerCollisionX(Player* player, Obstacle* obstacle, Crystal* crystal,
 		UpdateLaserCollision(laser);
 }
 
-void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser, bool* level_active)
+void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal, Laser* laser, GameState* game_state,Sound audio_dashcrystal, Sound audio_button, Sound audio_gameover_spike)
 {
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
@@ -572,6 +589,8 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal,
 			{
 				player->alive = false;
 				player->sprite.destination_rectangle.y += 12;
+				PlaySound(audio_gameover_spike);
+				*game_state = GAMEOVER_MENU;
 				return;
 			}
 		}
@@ -581,12 +600,16 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal,
 			{
 				player->alive = false;
 				player->sprite.destination_rectangle.y += 12;
+				PlaySound(audio_gameover_spike);
+				*game_state = GAMEOVER_MENU;
 				return;
 			}
 			if (CheckCollisionCircleRec(obstacle->spike.collision[1].center, obstacle->spike.collision[1].radius, player->collision))
 			{
 				player->alive = false;
 				player->sprite.destination_rectangle.y += 12;
+				PlaySound(audio_gameover_spike);
+				*game_state = GAMEOVER_MENU;
 				return;
 			}
 		}
@@ -608,7 +631,9 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal,
 		{
 			if (IsKeyPressed(KEY_E))
 			{
-				*level_active = false;
+				*game_state = GAME_WAITING;
+				if (!IsSoundPlaying(audio_button))
+					PlaySound(audio_button);
 				//printf("level_complete");
 				if (laser->active)
 					DeactivateLaser(laser);
@@ -619,7 +644,10 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal,
 	{
 		DeactivateCrystal(crystal);
 		player->dashes += 5;
+		if (!IsSoundPlaying(audio_dashcrystal))
+			PlaySound(audio_dashcrystal);
 	}
+	/*
 	if (CheckCollisionRecs(player->collision, laser->collision)) 
 	{
 		DeactivateLaser(laser);
@@ -627,6 +655,7 @@ void CheckPlayerCollisionY(Player* player, Obstacle* obstacle, Crystal* crystal,
 		player->sprite.destination_rectangle.y += 12;
 		return;
 	}
+	*/
 	UpdatePlayerCollision(player);
 	UpdateObstacleCollision(obstacle);
 	if (crystal->active)
@@ -884,6 +913,16 @@ MenuButton InitMenuButton(Rectangle rec, const char* text)
 	return menu_button;
 }
 
+void StopMusic(Music music1, Music music2, Music music3)
+{
+	if (IsMusicStreamPlaying(music1))
+		StopMusicStream(music1);
+	if (IsMusicStreamPlaying(music2))
+		StopMusicStream(music2);
+	if (IsMusicStreamPlaying(music3))
+		StopMusicStream(music3);
+}
+
 /* Matematicke operacije sa vektorima (sve vec postoji, za dzabe sam pravio)
 Vector2 mathVector2(char operation, Vector2 vector_a, Vector2 vector_b)
 {
@@ -909,6 +948,7 @@ int main()
 	const int screenheight = 900;
 	InitWindow(screenwidth, screenheight, "SIMULUS");
 	InitAudioDevice();
+	SetExitKey(KEY_NULL);
 
 	// Utility function from resource_dir.h to find the resources folder and set it as the current working directory so we can load from it
 	SearchAndSetResourceDir("resources");
@@ -932,11 +972,17 @@ int main()
 
 	// Audio
 	Music audio_ingame_music = LoadMusicStream("ingame_music.wav");
+	Music audio_mainmenu_music = LoadMusicStream("mainmenu_music.wav");
+	Music audio_pausemenu_music = LoadMusicStream("pausemenu_music.wav");
+	Music audio_gameover_music = LoadMusicStream("gameover_music.wav");
 	Sound audio_jump = LoadSound("Jump.wav");
 	Sound audio_dash = LoadSound("Dash.wav");
 	Sound audio_run = LoadSound("Run.wav");
-	Sound audio_crouch = LoadSound("Shrink.wav");
 	Sound audio_dash_crystal = LoadSound("DashCrystal.wav");
+	Sound audio_button = LoadSound("Button.wav");
+	Sound audio_gameover_laser = LoadSound("GameOver_Time.wav");
+	Sound audio_gameover_spike = LoadSound("GameOver_Environment.wav");
+	Sound audio_gameover_fall = LoadSound("GameOver_Fall.wav");
 
 	// Variables
 	SetRandomSeed(time(NULL));
@@ -946,12 +992,15 @@ int main()
 	double time_elapsed = GetTime();
 	int fps = GetFPS();
 	char fps_text[10];
+	char level_text[20];
+	char platform_text[20];
 	sprintf(fps_text, "%d", fps);
 	int level = 20;
 	int random_level = GetRandomValue(1, 5);
 	int random_crystal = GetRandomValue(1, 10);
 	double laser_timer = 10;
-	bool level_active = false;
+	//bool level_active = false;
+	GameState game_state = MAIN_MENU;
 
 	// Player variables
 	int player_x = 400;
@@ -972,10 +1021,18 @@ int main()
 		5
 	};
 	char dashes_left[10];
+	char laser_time_left[32];
 
 	// UI variables
 	MenuButton main_start = InitMenuButton((Rectangle) { 600, 300, 400, 100 }, "START");
 	MenuButton main_quit = InitMenuButton((Rectangle) { 600, 500, 400, 100 }, "QUIT");
+	MenuButton pause_resume = InitMenuButton((Rectangle) { 600, 200, 400, 100 }, "RESUME");
+	MenuButton pause_mainmenu = InitMenuButton((Rectangle) { 600, 400, 400, 100 }, "MAIN MENU");
+	MenuButton pause_quit = InitMenuButton((Rectangle) { 600, 600, 400, 100 }, "QUIT");
+	MenuButton gameover_retry = InitMenuButton((Rectangle) { 600, 300, 400, 100 }, "RETRY");
+	MenuButton gameover_mainmenu = InitMenuButton((Rectangle) { 600, 450, 400, 100 }, "MAIN MENU");
+	MenuButton gameover_quit = InitMenuButton((Rectangle) { 600, 600, 400, 100 }, "QUIT");
+	
 
 	// Platform/Level variables
 	/*
@@ -1007,6 +1064,7 @@ int main()
 	Crystal crystal = { 0 };
 	Obstacle obstacles[MAX_LEVELS] = { 0 };
 	Crystal crystals[MAX_LEVELS] = { 0 };
+	/*
 	// Level generation
 	level_active = true;
 	for (int i = 0; i < level; i++)
@@ -1156,6 +1214,7 @@ int main()
 			}
 		}
 	}
+	*/
 
 
 	// Camera variables
@@ -1184,47 +1243,283 @@ int main()
 
 		// Audio
 		UpdateMusicStream(audio_ingame_music);
+		UpdateMusicStream(audio_mainmenu_music);
+		UpdateMusicStream(audio_pausemenu_music);
+		UpdateMusicStream(audio_gameover_music);
 
-		
+
 		// Level behaviour
-		if (level_active)
+		sprintf(level_text, "LEVEL:%d", (level - 20) / 10);
+		sprintf(platform_text, "PLATFORMS:%d", level - 10);
+		if (game_state == GAME_ACTIVE)
 		{
 			if (!IsMusicStreamPlaying(audio_ingame_music))
 				PlayMusicStream(audio_ingame_music);
+			StopMusic(audio_mainmenu_music, audio_pausemenu_music, audio_gameover_music);
 			if (laser.active)
 				ApplyVelocityX(&laser.sprite, delta_time);
 			if (time_elapsed > laser_timer && !laser.active)
 				ActivateLaser(&laser);
+			else
+				sprintf(laser_time_left, "LASER IN:%.1f", laser_timer - time_elapsed);
+			if (IsKeyPressed(KEY_ESCAPE))
+			{
+				game_state = PAUSE_MENU;
+				laser_timer = laser_timer - time_elapsed;
+			}
 			// Player movement
 			if (player.alive)
 			{
-				sprintf(dashes_left, "Dashes:%d", player.dashes);
+				sprintf(dashes_left, "DASHES:%d", player.dashes);
 				PlayerMovement(&player, delta_time, audio_jump, audio_dash, audio_run);
 				if (!player.dashing)
 					ApplyGravity(&player.sprite, delta_time);
 				ApplyVelocityX(&player.sprite, delta_time);
 				for (int i = 0; i < level && player.alive; i++)
-					CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i], &laser, &level_active);
+					CheckPlayerCollisionX(&player, &obstacles[i], &crystals[i], &laser, &game_state, audio_dash_crystal, audio_button, audio_gameover_laser);
 				ApplyVelocityY(&player.sprite, delta_time);
 				for (int i = 0; i < level && player.alive; i++)
-					CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i], &laser, &level_active);
-				if (player.collision.y > DEAD_Y_ZONE)
+					CheckPlayerCollisionY(&player, &obstacles[i], &crystals[i], &laser, &game_state, audio_dash_crystal, audio_button, audio_gameover_spike);
+				if (player.collision.y > obstacles[0].platform.collision.y + 200)
+				{
 					player.alive = false;
+					PlaySound(audio_gameover_fall);
+					game_state = GAMEOVER_MENU;
+				}
 			}
+			/*
 			else
 			{
-				level_active = false;
+				game_state = false;
 			}
+			*/
 		}
 		else
 		{
-			if (IsMusicStreamPlaying(audio_ingame_music))
-				StopMusicStream(audio_ingame_music);
+			// Laser
+			DeactivateLaser(&laser);
 			// Main Menu
-			if (MenuButtonClicked(main_start))
-				level_active = true;
-			if (MenuButtonClicked(main_quit))
-				CloseWindow();
+			if (game_state == GAME_WAITING)
+			{
+				// Level generation
+				game_state = GAME_ACTIVE;
+				laser_timer = time_elapsed + 10;
+				laser.sprite.destination_rectangle.x = player.sprite.destination_rectangle.x - 300;
+				laser.sprite.destination_rectangle.y = player.sprite.destination_rectangle.y - 400;
+				for (int i = 0; i < level; i++)
+				{
+					if (i == 0)
+					{
+						platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, player.sprite.destination_rectangle.x, player.sprite.destination_rectangle.y + 100);
+						obstacle = (Obstacle){ .type = PLATFORM_LONG, .platform = platform_long };
+						obstacles[i] = obstacle;
+					}
+					else if (i == level - 1)
+					{
+						if (obstacles[i - 1].type == PLATFORM_LONG)
+							button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+						else if (obstacles[i - 1].type == PLATFORM_SHORT)
+							button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+						else if (obstacles[i - 1].type == WALL)
+							button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+						else if (obstacles[i - 1].type == SPIKE)
+						{
+							if (obstacles[i - 1].spike.single)
+								button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+							else
+								button = InitButton(texture_button, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+						}
+						obstacle = (Obstacle){ .type = BUTTON, .button = button };
+						obstacles[i] = obstacle;
+					}
+					else
+					{
+						random_level = GetRandomValue(1, 5);
+						random_crystal = GetRandomValue(1, 100);
+						if (random_level == 1)
+						{
+							if (obstacles[i - 1].type == PLATFORM_LONG)
+								platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == PLATFORM_SHORT)
+								platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == WALL)
+								platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == SPIKE)
+							{
+								if (obstacles[i - 1].spike.single)
+									platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+								else
+									platform_long = InitPlatform1(PLATFORM_LONG, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+							}
+							obstacle = (Obstacle){ .type = PLATFORM_LONG, .platform = platform_long };
+							obstacles[i] = obstacle;
+							if (random_crystal == 1)
+							{
+								crystal = InitCrystal(texture_crystal, obstacles[i].platform.sprite.destination_rectangle.x + 32, obstacles[i].platform.sprite.destination_rectangle.y - 32);
+								crystals[i] = crystal;
+							}
+						}
+						else if (random_level == 2)
+						{
+							if (obstacles[i - 1].type == PLATFORM_LONG)
+								platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == PLATFORM_SHORT)
+								platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == WALL)
+								platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == SPIKE)
+							{
+								if (obstacles[i - 1].spike.single)
+									platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+								else
+									platform_short = InitPlatform1(PLATFORM_SHORT, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+							}
+							obstacle = (Obstacle){ .type = PLATFORM_SHORT, .platform = platform_short };
+							obstacles[i] = obstacle;
+							if (random_crystal == 1)
+							{
+								crystal = InitCrystal(texture_crystal, obstacles[i].platform.sprite.destination_rectangle.x, obstacles[i].platform.sprite.destination_rectangle.y - 32);
+								crystals[i] = crystal;
+							}
+						}
+						else if (random_level == 3)
+						{
+							if (obstacles[i - 1].type == PLATFORM_LONG)
+								wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == PLATFORM_SHORT)
+								wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == WALL)
+								wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == SPIKE)
+							{
+								if (obstacles[i - 1].spike.single)
+									wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+								else
+									wall = InitWall(texture_wall, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+							}
+							obstacle = (Obstacle){ .type = WALL, .wall = wall };
+							obstacles[i] = obstacle;
+							if (random_crystal >= 1 && random_crystal <= 10)
+							{
+								crystal = InitCrystal(texture_crystal, obstacles[i].wall.sprite.destination_rectangle.x, obstacles[i].wall.sprite.destination_rectangle.y - 192);
+								crystals[i] = crystal;
+							}
+						}
+						else if (random_level == 4)
+						{
+							if (obstacles[i - 1].type == PLATFORM_LONG)
+								spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == PLATFORM_SHORT)
+								spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == WALL)
+								spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == SPIKE)
+							{
+								if (obstacles[i - 1].spike.single)
+									spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+								else
+									spike = InitSpike(true, texture_spike, texture_platform_short, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+							}
+							obstacle = (Obstacle){ .type = SPIKE, .spike = spike };
+							obstacles[i] = obstacle;
+							if (random_crystal >= 1 && random_crystal <= 10)
+							{
+								crystal = InitCrystal(texture_crystal, obstacles[i].spike.platform.sprite.destination_rectangle.x, obstacles[i].spike.platform.sprite.destination_rectangle.y - 64);
+								crystals[i] = crystal;
+							}
+						}
+						else if (random_level == 5)
+						{
+							if (obstacles[i - 1].type == PLATFORM_LONG)
+								spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == PLATFORM_SHORT)
+								spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == WALL)
+								spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].wall.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].wall.platform.sprite.destination_rectangle.y);
+							else if (obstacles[i - 1].type == SPIKE)
+							{
+								if (obstacles[i - 1].spike.single)
+									spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_SMALL, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+								else
+									spike = InitSpike(false, texture_spike, texture_platform_long, obstacles[i - 1].spike.platform.sprite.destination_rectangle.x + GAP_BIG, obstacles[i - 1].spike.platform.sprite.destination_rectangle.y);
+							}
+							obstacle = (Obstacle){ .type = SPIKE, .spike = spike };
+							obstacles[i] = obstacle;
+							if (random_crystal >= 1 && random_crystal <= 10)
+							{
+								crystal = InitCrystal(texture_crystal, obstacles[i].spike.platform.sprite.destination_rectangle.x + 32, obstacles[i].spike.platform.sprite.destination_rectangle.y - 32);
+								crystals[i] = crystal;
+							}
+						}
+					}
+				}
+				level += 10;
+				
+			}
+			else 
+			{
+				if (game_state == MAIN_MENU)
+				{
+					if (!IsMusicStreamPlaying(audio_mainmenu_music))
+						PlayMusicStream(audio_mainmenu_music);
+					StopMusic(audio_ingame_music, audio_pausemenu_music, audio_gameover_music);
+					if (MenuButtonClicked(main_start))
+						game_state = GAME_WAITING;
+					if (MenuButtonClicked(main_quit))
+						CloseWindow();
+					level = 20;
+				}
+				else if (game_state == PAUSE_MENU)
+				{
+					if (!IsMusicStreamPlaying(audio_pausemenu_music))
+						PlayMusicStream(audio_pausemenu_music);
+					StopMusic(audio_mainmenu_music, audio_ingame_music, audio_gameover_music);
+					/*
+					if (IsKeyPressed(KEY_ESCAPE))
+					{
+						game_state = GAME_ACTIVE;
+						laser_timer = laser_timer + time_elapsed;
+					}
+					*/
+					sprintf(laser_time_left, "LASER IN:%.1f", laser_timer);
+					if (laser_timer < 0)
+						laser_time_left[0] = '\0';
+					if (MenuButtonClicked(pause_resume))
+					{
+						game_state = GAME_ACTIVE;
+						laser_timer = laser_timer + time_elapsed;
+					}
+					if (MenuButtonClicked(pause_mainmenu))
+						game_state = MAIN_MENU;
+					if (MenuButtonClicked(pause_quit))
+						CloseWindow();
+
+				}
+				else if (game_state == GAMEOVER_MENU)
+				{
+					if (!IsMusicStreamPlaying(audio_gameover_music))
+						PlayMusicStream(audio_gameover_music);
+					StopMusic(audio_mainmenu_music, audio_pausemenu_music, audio_ingame_music);
+					laser_time_left[0] = '\0';
+					if (MenuButtonClicked(gameover_retry))
+					{
+						game_state = GAME_ACTIVE;
+						laser_timer = time_elapsed + 10;
+						player.alive = true;
+						player.sprite.destination_rectangle.x = obstacles[0].platform.collision.x;
+						player.sprite.destination_rectangle.y = obstacles[0].platform.collision.y - 200;
+						laser.sprite.destination_rectangle.x = player.sprite.destination_rectangle.x - 300;
+						laser.sprite.destination_rectangle.y = player.sprite.destination_rectangle.y - 400;
+					}
+					if (MenuButtonClicked(gameover_mainmenu))
+					{
+						game_state = MAIN_MENU;
+						player.alive = true;
+					}	
+					if (MenuButtonClicked(gameover_quit))
+						CloseWindow();
+				}
+			}
 		}
 
 		//CheckPlayerCollisionX(&player, (Rectangle) { 300, 300, 640, 32 });	//PROBA
@@ -1370,94 +1665,124 @@ int main()
 		// Background
 		DrawTextureEx(texture_background, (Vector2) {0, 0}, 0, 2.5, WHITE);
 
-		if (level_active)
+		// Camera
+		BeginMode2D(camera);
+
+		// draw level (PROBA TRENUTNO)
+		for (int i = 0; i < level; i++)
 		{
-			// Camera
-			BeginMode2D(camera);
-
-			// draw level (PROBA TRENUTNO)
-			for (int i = 0; i < level; i++)
+			if (obstacles[i].type == PLATFORM_LONG || obstacles[i].type == PLATFORM_SHORT)
+				DrawTexturePro(obstacles[i].platform.sprite.texture, obstacles[i].platform.sprite.source_rectangle, obstacles[i].platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			else if (obstacles[i].type == WALL)
 			{
-				if (obstacles[i].type == PLATFORM_LONG || obstacles[i].type == PLATFORM_SHORT)
-					DrawTexturePro(obstacles[i].platform.sprite.texture, obstacles[i].platform.sprite.source_rectangle, obstacles[i].platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-				else if (obstacles[i].type == WALL)
-				{
-					DrawTexturePro(obstacles[i].wall.platform.sprite.texture, obstacles[i].wall.platform.sprite.source_rectangle, obstacles[i].wall.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-					DrawTexturePro(obstacles[i].wall.sprite.texture, obstacles[i].wall.sprite.source_rectangle, obstacles[i].wall.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-				}
-				else if (obstacles[i].type == SPIKE)
-				{
-					DrawTexturePro(obstacles[i].spike.platform.sprite.texture, obstacles[i].spike.platform.sprite.source_rectangle, obstacles[i].spike.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-					if (obstacles[i].spike.single)
-					{
-						DrawTexturePro(obstacles[i].spike.sprite[0].texture, obstacles[i].spike.sprite[0].source_rectangle, obstacles[i].spike.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-					}
-					else
-					{
-						DrawTexturePro(obstacles[i].spike.sprite[0].texture, obstacles[i].spike.sprite[0].source_rectangle, obstacles[i].spike.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-						DrawTexturePro(obstacles[i].spike.sprite[1].texture, obstacles[i].spike.sprite[1].source_rectangle, obstacles[i].spike.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-					}
-				}
-				else if (obstacles[i].type == BUTTON)
-				{
-					DrawTexturePro(obstacles[i].button.platform.sprite.texture, obstacles[i].button.platform.sprite.source_rectangle, obstacles[i].button.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-					DrawTexturePro(obstacles[i].button.sprite.texture, obstacles[i].button.sprite.source_rectangle, obstacles[i].button.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-				}
-				//DrawTexturePro(platforms[i].sprite.texture, platforms[i].sprite.source_rectangle, platforms[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-				//DrawRectangleRec(platforms[i].collision, RED);
+				DrawTexturePro(obstacles[i].wall.platform.sprite.texture, obstacles[i].wall.platform.sprite.source_rectangle, obstacles[i].wall.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				DrawTexturePro(obstacles[i].wall.sprite.texture, obstacles[i].wall.sprite.source_rectangle, obstacles[i].wall.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			}
-			for (int i = 0; i < level; i++)
+			else if (obstacles[i].type == SPIKE)
 			{
-				if (crystals[i].active)
-					DrawTexturePro(crystals[i].sprite.texture, crystals[i].sprite.source_rectangle, crystals[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				DrawTexturePro(obstacles[i].spike.platform.sprite.texture, obstacles[i].spike.platform.sprite.source_rectangle, obstacles[i].spike.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				if (obstacles[i].spike.single)
+				{
+					DrawTexturePro(obstacles[i].spike.sprite[0].texture, obstacles[i].spike.sprite[0].source_rectangle, obstacles[i].spike.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				}
+				else
+				{
+					DrawTexturePro(obstacles[i].spike.sprite[0].texture, obstacles[i].spike.sprite[0].source_rectangle, obstacles[i].spike.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+					DrawTexturePro(obstacles[i].spike.sprite[1].texture, obstacles[i].spike.sprite[1].source_rectangle, obstacles[i].spike.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				}
 			}
-			DrawTexturePro(laser.sprite.texture, laser.sprite.source_rectangle, laser.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			// draw player
-			DrawTexturePro(player.sprite.texture, player.sprite.source_rectangle, player.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
-
-
-			// proba asseta
-			//DrawTexturePro(wall1.platform.sprite.texture, wall1.platform.sprite.source_rectangle, wall1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			//DrawTexturePro(wall1.sprite.texture, wall1.sprite.source_rectangle, wall1.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			//DrawTexturePro(spike1.platform.sprite.texture, spike1.platform.sprite.source_rectangle, spike1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			//DrawTexturePro(spike1.sprite[0].texture, spike1.sprite[0].source_rectangle, spike1.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			//DrawTexturePro(spike2.platform.sprite.texture, spike2.platform.sprite.source_rectangle, spike2.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			//DrawTexturePro(spike2.sprite[0].texture, spike2.sprite[0].source_rectangle, spike2.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			//DrawTexturePro(spike2.sprite[1].texture, spike2.sprite[1].source_rectangle, spike2.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-			//DrawTexturePro(crystal.sprite.texture, crystal.sprite.source_rectangle, crystal.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
-
-
-			//DrawRectangleRec(wall1.platform.collision, RED);
-			//DrawRectangleRec(wall1.collision, RED);
-			//DrawRectangleRec(spike1.platform.collision, RED);
-			//DrawCircleV( spike1.collision[0].center, spike1.collision[0].radius , RED);
-			//DrawRectangleRec(spike2.platform.collision, RED);
-			//DrawCircleV( spike2.collision[0].center, spike2.collision[0].radius, RED);
-			//DrawCircleV( spike2.collision[1].center, spike2.collision[1].radius, RED);
-			//DrawRectangleRec(crystal.collision, RED);
-			//DrawRectangleRec(player.collision, BLUE);
-			//DrawRectangleRec(button.platform.collision, RED);
-			//DrawRectangleRec(button.collision, GREEN);
-			//DrawRectangleRec(laser.collision, RED);
-
-			EndMode2D();
-
-			// UI
-			DrawText(fps_text, 5, 0, 50, RED); // fps
-			if (player.dashes > 0)
+			else if (obstacles[i].type == BUTTON)
 			{
-				DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, YELLOW);
+				DrawTexturePro(obstacles[i].button.platform.sprite.texture, obstacles[i].button.platform.sprite.source_rectangle, obstacles[i].button.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+				DrawTexturePro(obstacles[i].button.sprite.texture, obstacles[i].button.sprite.source_rectangle, obstacles[i].button.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
 			}
-			else
-				DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, RED);
+			//DrawTexturePro(platforms[i].sprite.texture, platforms[i].sprite.source_rectangle, platforms[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+			//DrawRectangleRec(platforms[i].collision, RED);
+		}
+		for (int i = 0; i < level; i++)
+		{
+			if (crystals[i].active)
+				DrawTexturePro(crystals[i].sprite.texture, crystals[i].sprite.source_rectangle, crystals[i].sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		}
+		DrawTexturePro(laser.sprite.texture, laser.sprite.source_rectangle, laser.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		// draw player
+		DrawTexturePro(player.sprite.texture, player.sprite.source_rectangle, player.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE); // (texture, source(koji deo pnga da draw), destination(gde da ga draw u igri), origin(gde je tacka oko koje se rotira(relativno na gde se on nalazi), rotacija, boja(WHITE-default(ne menja nista)))
+
+
+		// proba asseta
+		//DrawTexturePro(wall1.platform.sprite.texture, wall1.platform.sprite.source_rectangle, wall1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		//DrawTexturePro(wall1.sprite.texture, wall1.sprite.source_rectangle, wall1.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		//DrawTexturePro(spike1.platform.sprite.texture, spike1.platform.sprite.source_rectangle, spike1.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		//DrawTexturePro(spike1.sprite[0].texture, spike1.sprite[0].source_rectangle, spike1.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		//DrawTexturePro(spike2.platform.sprite.texture, spike2.platform.sprite.source_rectangle, spike2.platform.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		//DrawTexturePro(spike2.sprite[0].texture, spike2.sprite[0].source_rectangle, spike2.sprite[0].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		//DrawTexturePro(spike2.sprite[1].texture, spike2.sprite[1].source_rectangle, spike2.sprite[1].destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+		//DrawTexturePro(crystal.sprite.texture, crystal.sprite.source_rectangle, crystal.sprite.destination_rectangle, (Vector2) { 0, 0 }, 0, WHITE);
+
+
+		//DrawRectangleRec(wall1.platform.collision, RED);
+		//DrawRectangleRec(wall1.collision, RED);
+		//DrawRectangleRec(spike1.platform.collision, RED);
+		//DrawCircleV( spike1.collision[0].center, spike1.collision[0].radius , RED);
+		//DrawRectangleRec(spike2.platform.collision, RED);
+		//DrawCircleV( spike2.collision[0].center, spike2.collision[0].radius, RED);
+		//DrawCircleV( spike2.collision[1].center, spike2.collision[1].radius, RED);
+		//DrawRectangleRec(crystal.collision, RED);
+		//DrawRectangleRec(player.collision, BLUE);
+		//DrawRectangleRec(button.platform.collision, RED);
+		//DrawRectangleRec(button.collision, GREEN);
+		//DrawRectangleRec(laser.collision, RED);
+
+		EndMode2D();
+
+		// UI
+		DrawText(fps_text, 5, 0, 50, RED); // fps
+		if (laser.active)
+		{
+			DrawText("LASER ACTIVE", 800 - MeasureText("LASER ACTIVE", 50) / 2, 0, 50, RED);
 		}
 		else
 		{
-			// Main Menu
+			DrawText(laser_time_left, 800 - MeasureText(laser_time_left, 50) / 2, 0, 50, YELLOW);
+		}
+		if (player.dashes > 0)
+		{
+			DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, YELLOW);
+		}
+		else
+			DrawText(dashes_left, 1595 - MeasureText(dashes_left, 50), 0, 50, RED);
+		DrawText(level_text, 5, 850, 50, YELLOW);
+		DrawText(platform_text, 1595 - MeasureText(platform_text, 50), 850, 50, YELLOW);
+		
+		// Main Menu
+		if (game_state == MAIN_MENU)
+		{
+			DrawRectangle(0, 0, 1600, 900, DARKGRAY);
 			DrawRectangleRounded(main_start.rec, 0.5, 1, BLACK);
 			DrawText(main_start.text, main_start.rec.x + (main_start.rec.width - MeasureText(main_start.text, 50)) / 2, main_start.rec.y + (main_start.rec.height - 50) / 2, 50, YELLOW);
 			DrawRectangleRounded(main_quit.rec, 0.5, 1, BLACK);
 			DrawText(main_quit.text, main_quit.rec.x + (main_quit.rec.width - MeasureText(main_quit.text, 50)) / 2, main_quit.rec.y + (main_quit.rec.height - 50) / 2, 50, BLUE);
+		}
+		else if (game_state == PAUSE_MENU)
+		{
+			DrawRectangleLinesEx((Rectangle) { 400, 100, 800, 700 }, 20, BLACK);
+			DrawRectangleRounded(pause_resume.rec, 0.5, 1, BLACK);
+			DrawText(pause_resume.text, pause_resume.rec.x + (pause_resume.rec.width - MeasureText(pause_resume.text, 50)) / 2, pause_resume.rec.y + (pause_resume.rec.height - 50) / 2, 50, YELLOW);
+			DrawRectangleRounded(pause_mainmenu.rec, 0.5, 1, BLACK);
+			DrawText(pause_mainmenu.text, pause_mainmenu.rec.x + (pause_mainmenu.rec.width - MeasureText(pause_mainmenu.text, 50)) / 2, pause_mainmenu.rec.y + (pause_mainmenu.rec.height - 50) / 2, 50, BLUE);
+			DrawRectangleRounded(pause_quit.rec, 0.5, 1, BLACK);
+			DrawText(pause_quit.text, pause_quit.rec.x + (pause_quit.rec.width - MeasureText(pause_quit.text, 50)) / 2, pause_quit.rec.y + (pause_quit.rec.height - 50) / 2, 50, RED);
+		}
+		else if (game_state == GAMEOVER_MENU)
+		{
+			DrawRectangleLinesEx((Rectangle) { 400, 100, 800, 700 }, 20, BLACK);
+			DrawText("YOU DIED", 800 - MeasureText("YOU DIED", 100) / 2, 175, 100, RED);
+			DrawRectangleRounded(gameover_retry.rec, 0.5, 1, BLACK);
+			DrawText(gameover_retry.text, gameover_retry.rec.x + (gameover_retry.rec.width - MeasureText(gameover_retry.text, 50)) / 2, gameover_retry.rec.y + (gameover_retry.rec.height - 50) / 2, 50, YELLOW);
+			DrawRectangleRounded(gameover_mainmenu.rec, 0.5, 1, BLACK);
+			DrawText(gameover_mainmenu.text, gameover_mainmenu.rec.x + (gameover_mainmenu.rec.width - MeasureText(gameover_mainmenu.text, 50)) / 2, gameover_mainmenu.rec.y + (gameover_mainmenu.rec.height - 50) / 2, 50, BLUE);
+			DrawRectangleRounded(gameover_quit.rec, 0.5, 1, BLACK);
+			DrawText(gameover_quit.text, gameover_quit.rec.x + (gameover_quit.rec.width - MeasureText(gameover_quit.text, 50)) / 2, gameover_quit.rec.y + (gameover_quit.rec.height - 50) / 2, 50, RED);
 		}
 		
 		// end the frame and get ready for the next one  (display frame, poll input, etc...)
@@ -1480,11 +1805,17 @@ int main()
 
 	// unload audio
 	UnloadMusicStream(audio_ingame_music);
+	UnloadMusicStream(audio_mainmenu_music);
+	UnloadMusicStream(audio_pausemenu_music);
+	UnloadMusicStream(audio_gameover_music);
 	UnloadSound(audio_jump);
 	UnloadSound(audio_dash);
 	UnloadSound(audio_run);
-	UnloadSound(audio_crouch);
 	UnloadSound(audio_dash_crystal);
+	UnloadSound(audio_button);
+	UnloadSound(audio_gameover_laser);
+	UnloadSound(audio_gameover_spike);
+	UnloadSound(audio_gameover_fall);
 
 	// destroy the window and cleanup the OpenGL context
 	CloseAudioDevice();
